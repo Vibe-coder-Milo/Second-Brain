@@ -1635,7 +1635,9 @@ export function mount(el, params, ctx) {
     if (act === 'history') { const { openHistory } = await import('./history.js'); openHistory(n, ctx, { page: n.pages[0] }); }
     if (act === 'notebook') {
       const dest = await notebookPicker({ title: 'Move to a notebook' });
-      if (dest) {
+      const why = dest && V.moveBlocked(note(), dest.notebook);
+      if (why) toast(why);
+      else if (dest) {
         const nb = state.notebooks.get(dest.notebook);
         await V.saveNote({ ...note(), notebook: dest.notebook, section: dest.section, region: nb?.region || null, inbox: false, parent: null });
         toast(`Moved to ${nb?.title}`);

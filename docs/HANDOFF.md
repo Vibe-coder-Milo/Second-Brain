@@ -15,13 +15,16 @@ Open Claude Code on this repo (`Vibe-coder-Milo/Second-Brain`) and paste:
 `CLAUDE.md` loads by itself in every session. This file is not automatic, so
 ask for it by name.
 
-## Where things stand (6 Nov 2026)
+## Where things stand (3 Dec 2026)
 
 - Live app: https://vibe-coder-milo.github.io/Second-Brain/
-- Version: service worker `sb-v29.4` on `main`.
-- Tests: 87 of 87 passing (`cd tests && ./runall.sh`, about 25 minutes).
+- Version: service worker `sb-v30` on `main`.
+- Tests: about 93 runs in Chromium (`cd tests && ./runall.sh`, about 30
+  minutes) plus a set in Safari's engine (`./runall.sh --webkit`).
 - Everything the owner asked for so far is built. The list, by date, is in
   `CLAUDE.md` under "Requests from the owner".
+- A whole-app review (standards and spec) was done on 3 Dec 2026; what is
+  still open is listed under `sb-v30` in `CLAUDE.md`.
 
 ## Read these instead of this file
 
@@ -36,11 +39,12 @@ ask for it by name.
 
 ## Open items to check first
 
-1. **iPad top-bar blur: fixed** in `sb-v22` (`.edge-guard`). The owner confirmed
-   it on their iPad. Keep the bar (see "iOS Safari" in `CLAUDE.md`).
-2. **Confirm on a real iPad:** Touch ID or Face ID unlock, and writing with
-   the Pencil across a page break in the continuous view. See "Ideas noted,
-   not requested" in `CLAUDE.md`.
+1. **Confirm on the owner's iPad** (tests can't): one tap on toolbar buttons
+   and menu items (fixed in v30 after Safari's engine showed taps being
+   dropped), the "/" menu, labels on handwritten pages, Touch ID or Face ID
+   unlock, and writing with the Pencil across a page break.
+2. **Recovery code**: suggest the owner makes one (Settings → Security) and
+   enters the token's expiry date (Settings → Sync).
 
 ## Candidates for 2.0
 
@@ -61,7 +65,6 @@ Nothing here has been asked for yet. Let the owner choose.
 
   Each idea has its reasoning, effort and sources in the report.
 - **From "Ideas noted, not requested" in `CLAUDE.md`:**
-  - a reminder before the GitHub token expires;
   - batched rows in Inbox and Today;
   - reading Notability `.note` files.
 - **The redesign mockup**:
@@ -75,13 +78,15 @@ Nothing here has been asked for yet. Let the owner choose.
 
 - **Mockup first.** The owner likes to see a mockup before a big feature is
   built. Publish it as a private claude.ai page and wait for a yes.
-- **Releasing.** For each change: add a test, run the full suite, then:
+- **Releasing.** For each change: add a test, run the full suite (and
+  `./runall.sh --webkit` for anything touch or editing), then:
   - bump `VERSION` in `sw.js`;
   - add any new file to `SHELL`;
   - commit and push to `main`;
   - check the deploy (`gh run list --repo Vibe-coder-Milo/Second-Brain
     --limit 1`);
-  - tell the owner "tap the update bar when it appears".
+  - tell the owner "tap the update bar when it appears", with a short
+    "please check on the iPad" list.
 - **Reports from the owner.** They usually come as screenshots from the iPad
   (dark mode).
   - Check the owner's setup first: in the iPad layout a note opens inside its

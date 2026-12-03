@@ -10,6 +10,7 @@ import { icons } from '../icons.js';
 import { datePicker, labelPicker } from '../ui.js';
 import { allTasks, setTask, dailyNote, ensureDaily, addTaskToDaily, isoToday, addDays, isoOf, dueLabel } from '../notework.js';
 import { docPlainText, docLabels } from '../doc.js';
+import { syncNotices, syncNow } from '../sync.js';
 
 const longDay = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
 
@@ -80,6 +81,20 @@ export function mount(el, params, ctx) {
   };
   const busy = (iso) => !!dailyNote(iso) || [...state.notes.values()].some((n) => !n.daily && isoOf(n.createdAt) === iso);
 
+  // Before sync stops by surprise: the GitHub key expiring, or no sync for days.
+  function drawNotices() {
+    const box = $('#t-notices', el);
+    if (!box) return;
+    const list = syncNotices();
+    box.innerHTML = list.map((x) => html`<div class="notice warn" data-kind="${x.kind}">${raw(icons.cloudErr({ size: 18 }))}<span>${x.text}</span>${x.act === 'sync'
+      ? html`<button type="button" class="btn btn-sm" data-notice-sync>Sync now</button>`
+      : html`<a class="btn btn-sm" href="#/settings">Open Settings</a>`}</div>`).join('');
+    box.querySelector('[data-notice-sync]')?.addEventListener('click', async (e) => {
+      e.currentTarget.disabled = true;
+      try { await syncNow(); } catch (ex) { toast(ex.message || 'Sync didn’t work.'); }
+      drawNotices();
+    });
+  }
   function draw() {
     const today = isoToday();
     const d = new Date(`${day}T12:00:00`);
@@ -94,6 +109,7 @@ export function mount(el, params, ctx) {
           <label class="icon-btn" aria-label="Go to a day">${icons.calendar()}<input type="date" class="sr-only" id="t-jump" value="${day}"></label>
         </div>
       </div>
+      <div id="t-notices" class="notices" aria-live="polite"></div>
       <ol class="week" aria-label="Week">${weekOf(day).map((iso) => {
         const x = new Date(`${iso}T12:00:00`);
         return html`<li><button type="button" class="wd ${iso === day ? 'on' : ''} ${iso === today ? 'is-today' : ''}" data-day="${iso}" aria-label="${x.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}" ${iso === day ? raw('aria-current="date"') : ''}>
@@ -140,6 +156,7 @@ export function mount(el, params, ctx) {
     drawCaptures();
     drawWeek();
     drawBack();
+    drawNotices();
     mountEditor();
   }
 
@@ -322,6 +339,7 @@ export function mount(el, params, ctx) {
     },
     onEvent(evt) {
       if (['note', 'delete', 'remote', 'sealed', 'config', 'ocr'].includes(evt.type)) soon();
+      if (evt.type === 'sync' || evt.type === 'device') drawNotices();
     },
     destroy() {
       destroyed = true;

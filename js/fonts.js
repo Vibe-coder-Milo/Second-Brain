@@ -58,6 +58,9 @@ export async function loadFonts(ids) {
 // handwritten page an 18 px mark is the box's own size.
 export const TEXT_SIZES = [12, 14, 16, 18, 20, 22, 24, 28];
 export const TEXT_SIZE = 18;
+// How small and large − and + in the toolbars go (size marks on words).
+export const MARK_MIN = 8;
+export const MARK_MAX = 72;
 // Title, Heading and Subheading in typed notes (h1, h2, h3). Usually they
 // follow the body size (HEAD_RATIO, as in notes.css); Settings can give each
 // its own size from HEAD_SIZES and its own colour.

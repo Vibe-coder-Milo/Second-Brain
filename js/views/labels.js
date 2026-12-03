@@ -108,7 +108,7 @@ export function manageLabels() {
     $('#le-list', s.el).innerHTML = `${html`${list.map((l) => html`<li data-id="${l.id}">
       <span class="le-prev">${raw(labelChipHtml(l, 0.62))}</span>
       <label class="sr-only" for="le-${l.id}">Name</label><input id="le-${l.id}" type="text" value="${l.name}" maxlength="24" data-name>
-      <details class="le-col"><summary class="swatch" style="background:${l.color}" aria-label="Colour"></summary><div class="swatches pop-row wrap">${LABEL_COLORS.map((c) => html`<button type="button" class="swatch sm" data-c="${c}" style="background:${c}" aria-label="Colour ${c}"></button>`)}</div></details>
+      <details class="le-col"><summary class="swatch" style="background:${l.color}" aria-label="Colour"></summary><div class="swatches pop-row wrap">${LABEL_COLORS.map((c, i) => html`<button type="button" class="swatch sm" data-c="${c}" style="background:${c}" aria-label="Colour ${i + 1}"></button>`)}</div></details>
       <button type="button" class="icon-btn bare" data-del aria-label="Delete ${l.name}">${icons.trash({ size: 18 })}</button></li>`)}`}`;
     s.el.querySelectorAll('#le-list li').forEach((li) => {
       const id = li.dataset.id;

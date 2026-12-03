@@ -224,7 +224,11 @@ export function popover(anchor, content, { label = 'Options', width = 300, onClo
   top = Math.max(8, Math.min(top, vh - h - 8));
   el.style.left = `${left}px`;
   el.style.top = `${top + (window.scrollY || 0)}px`;
-  if (keepFocus) el.addEventListener('pointerdown', (e) => { if (!e.target.closest('input, textarea, select')) e.preventDefault(); });
+  // Keep the cursor where it was (the note keeps focus) when a menu item is
+  // clicked with a mouse. Not for touch: Safari's engine then drops the tap's
+  // click (the item did nothing until tapped again), and on iPad and iPhone a
+  // tapped button doesn't take the focus anyway.
+  if (keepFocus) el.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse' && !e.target.closest('input, textarea, select')) e.preventDefault(); });
   let closed = false;
   const outside = (e) => { if (!el.contains(e.target) && !(anchor instanceof Element && anchor.contains(e.target))) api.close(); };
   const onKey = (e) => { if (e.key === 'Escape') api.close(); };

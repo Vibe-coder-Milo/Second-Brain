@@ -11,7 +11,7 @@ export function mount(main, params, ctx) {
   const reply = session.reply;
   if (!reply) {
     main.innerHTML = `${html`<div class="page"><div class="empty"><p class="serif">Nothing to review</p><p style="margin:0">Import a reply from Claude on the Ask screen.</p><a class="btn" href="#/ask">Go to Ask Claude</a></div></div>`}`;
-    return {};
+    return { update() {}, onEvent() {}, destroy() {} };
   }
   const choices = { newNotes: {}, updates: {}, skipped: {}, saveAnswer: reply.kind === 'answer', question: session.question };
   for (const nn of reply.newNotes) choices.newNotes[nn.ref] = { keep: true, region: nn.region, seal: nn.sealSuggested && sealedState() !== 'none' };
@@ -149,5 +149,5 @@ export function mount(main, params, ctx) {
   }
 
   draw();
-  return {};
+  return { update() {}, onEvent() {}, destroy() {} };
 }

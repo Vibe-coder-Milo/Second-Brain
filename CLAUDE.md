@@ -28,6 +28,10 @@ through a private GitHub repo. Everything is encrypted on the device.
 - Expects changes to go live: after tests pass, commit, push to `main`, bump
   the service worker version, and say so ("tap the update bar when it
   appears").
+- **iPad check list (owner's request, 3 Dec 2026):** with every release, end
+  the message with a short "please check on the iPad" list (2 minutes, plain
+  steps, what to look for) covering what changed and anything only a real
+  iPad can confirm. Note in the log below what the owner confirmed.
 - **Docs to keep up to date (owner's standing request, 12 Nov 2026):** the
   product spec (requirements, problem statements, architecture diagrams) lives
   in `docs/spec/Second Brain - Spec vN.md` with SVG diagrams. On every release:
@@ -84,7 +88,7 @@ through a private GitHub repo. Everything is encrypted on the device.
   - models: transformers and onnxruntime (`ort/`) with the model files;
   - OCR: tesseract.
 - **Service worker** (`sw.js`):
-  - Bump `VERSION` (`sb-vN`; currently `sb-v29.10`; `appupdate.newerFirst` sorts 29.10 after 29.9; small follow-ups can be `.1`, `.2` as the owner asked) on every release.
+  - Bump `VERSION` (`sb-vN`; currently `sb-v30`; `appupdate.newerFirst` sorts 29.10 after 29.9; small follow-ups can be `.1`, `.2` as the owner asked) on every release.
   - Add every new JS/CSS file to `SHELL`, or it won't work offline.
   - The app shows an update bar (`js/appupdate.js`).
 - **Views:** `js/views/*.js` export `mount(main, params, ctx)`, returning
@@ -341,6 +345,14 @@ through a private GitHub repo. Everything is encrypted on the device.
 ## Testing
 
 Playwright (Python) end-to-end tests are in `tests/`; see `tests/README.md`.
+**Safari's engine:** `./runall.sh --webkit` runs a set in WebKit, the engine
+of iPad and iPhone (setup: `python3 -m playwright install webkit` and
+`install-deps webkit`; `cdn.playwright.dev` is allowed in the environment).
+Run it for anything touch, menus, toolbars or editing. It found that a
+`preventDefault()` on `pointerdown` makes WebKit drop the tap's click (fixed
+in v30: only for mouse). Limits there: no clipboard permissions, no mouse
+wheel on phone size, no CDP; PDFs with pictures draw blank in the page
+(`dbg.pdf_pixels` reads PDFs in Python instead).
 `cd tests && ./runall.sh` serves the app on 127.0.0.1:8765 and runs about 55
 tests at phone and iPad sizes, in about 20 minutes. Every test must pass before
 pushing, and new features get a new test.
@@ -800,10 +812,7 @@ Fixed from the review (`t6s` covers each):
    Touch ID unlock is unaffected (it holds the key itself); the pending one
    is tried at the next passphrase unlock. `unwrapRaw` refuses a work factor
    below 600,000 or above 6,000,000.
-Still open from the review (owner not asked yet): settings merge per group
-(two devices editing different labels: one list wins); short passphrases
-accepted; a crafted Claude reply can add suggested links to sealed notes;
-replay of older encrypted records by someone with the token.
+Still open from the review: see `sb-v30` below.
 
 ### 26 Nov 2026, later (`sb-v29.10`)
 
@@ -817,13 +826,49 @@ and `today.js` remounts it on the same `#t-bar` each time the note gets
 focus, so after one hide and return every toggle (Bold...) ran twice and
 undid itself; `destroy` now removes them. `t6s`.
 
+### 3 Dec 2026 (`sb-v30`: whole-app review fixes, safety, Safari testing)
+
+Review (standards + spec passes) fixes:
+- `vault.moveBlocked`: handwritten notes and whiteboards can't go into a sealed
+  notebook unsealed (only typed notes were checked).
+- `linkNotes`/`unlinkNotes(a, b, { auto })`: auto-links don't touch
+  `updatedAt` (lists reordered, sync clashes lost real edits); all link,
+  OCR (`ocr.js`) and highlight-count saves use the function form.
+- `unlockSealed` runs `purgeBin` (sealed binned items were never purged while
+  locked). Sealed notes keep no place (`util.keepRecent`, shared by note.js
+  and inknote.js) and are left out of Markdown export.
+- `sw.js`: transformers bundle in the `sb-ai` cache (offline AI broke after
+  each update); `OCR_CACHE`/`AI_CACHE` names to rename when vendor libs change;
+  512 icons in SHELL. Small: view contracts (review/ask), label colour button
+  names, `MARK_MIN/MAX` in fonts.js, PDF title font via `fontCss`, `uid()` for
+  conflict copies.
+Safety (owner's "section 1"):
+- **Recovery code** (`crypto.newRecoveryCode`, `normRecoveryCode`;
+  `vault.makeRecoveryCode`, `recoverWithCode`, `adoptKeyringWithCode`):
+  128-bit Crockford code wraps the data key (`keyring.recovery`, synced in
+  keyring.json, taken from other devices in `remoteKeyring`). Settings →
+  Security makes it (passphrase), shows it once (Print/Copy; print shows only
+  the sheet). Unlock screen and join form: code + new passphrase (main
+  rewrapped, keyringDirty, `opensVault` check).
+- **Passphrases**: new ones 14+ characters or 4+ words (`passphraseStrength`).
+- **Sync health** (`sync.syncNotices`, `tokenExpiresAt`): token expiring in 7
+  days (date in sync settings `expires`, or GitHub's
+  `github-authentication-token-expiration` header if readable) and no sync for
+  3 days; shown on Today (`#t-notices`) and in Settings.
+Safari engine (owner's "section 2"): see Testing. Fixed with it: taps on
+toolbar buttons, menu items and page buttons were dropped in WebKit
+(`pointerdown` preventDefault now mouse-only in `wireBars`, `popover`,
+`pages.js`). Not yet confirmed on the owner's iPad. `t6t`.
+Still open: settings merge per group; crafted Claude reply and sealed
+suggested links; replay of older records by someone with the token;
+rename/move/seal code repeated in inknote.js and board.js (`moveBlocked`
+shared now).
+
 ## Ideas noted, not requested
 
 - Confirm on a real iPad: Touch ID unlock, and writing with the Pencil across
   a page break in the continuous view (tests use a virtual authenticator and
   a mouse).
-- Remind the owner before the GitHub token expires (sync shows a 401 when it
-  does).
 - Inbox and Today render everything at once, which is fine up to a few hundred
   items; show rows in batches as you scroll, as `notes.js` does, if it ever
   matters.

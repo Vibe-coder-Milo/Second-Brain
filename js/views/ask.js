@@ -152,7 +152,7 @@ export function mount(main, params, ctx) {
   }
 
   draw();
-  return { update(p) { preset = p.preset || ''; draw(); } };
+  return { update(p) { preset = p.preset || ''; draw(); }, onEvent() {}, destroy() {} };
 }
 
 export function openImport(ctx) {

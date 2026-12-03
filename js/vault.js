@@ -184,9 +184,14 @@ export async function remoteKeyring(rk) {
   const cur = state.keyring;
   const sameMain = JSON.stringify(rk.main) === JSON.stringify(cur.main);
   if (!sameMain) await meta.set('keyringPending', { vaultId: rk.vaultId, main: rk.main, updatedAt: rk.updatedAt });
+  // A recovery code made (or replaced) on another device.
+  if (rk.recovery && JSON.stringify(rk.recovery) !== JSON.stringify(state.keyring.recovery || null)) {
+    state.keyring = { ...state.keyring, recovery: rk.recovery, recoveryAt: rk.recoveryAt || null };
+    await meta.set('keyring', state.keyring);
+  }
   if (JSON.stringify(rk.sealed || null) !== JSON.stringify(cur.sealed || null) && rk.sealed) {
     if (cur.sealed) await meta.set('sealedPrev', cur.sealed);
-    state.keyring = { ...cur, sealed: rk.sealed };
+    state.keyring = { ...state.keyring, sealed: rk.sealed };
     await meta.set('keyring', state.keyring);
   }
   emit({ type: 'sealed' });
@@ -289,6 +294,55 @@ export function lock() {
   location.reload();
 }
 
+// ---- Recovery code (see crypto.js) -------------------------------------------
+export const hasRecovery = () => !!state.keyring?.recovery;
+// Make a recovery code (a new one replaces the old). Needs the passphrase.
+export async function makeRecoveryCode(passphrase) {
+  const code = C.newRecoveryCode();
+  let recovery;
+  try { recovery = await C.rewrapKey(state.keyring.main, passphrase, C.normRecoveryCode(code)); } catch (e) {
+    // A passphrase changed on another device may still be waiting (keyFromPassphrase).
+    const pending = await meta.get('keyringPending');
+    if (!pending?.main) throw e;
+    recovery = await C.rewrapKey(pending.main, passphrase, C.normRecoveryCode(code));
+  }
+  state.keyring = { ...state.keyring, recovery, recoveryAt: Date.now(), updatedAt: Date.now() };
+  await meta.set('keyring', state.keyring);
+  await meta.set('keyringDirty', true);
+  changed();
+  return code;
+}
+// Forgot the passphrase: the recovery code sets a new one and unlocks. The
+// key must open this vault's own settings, as with any new lock file.
+export async function recoverWithCode(code, newPass) {
+  if (!state.keyring?.recovery) throw new Error('There’s no recovery code for this vault.');
+  let main;
+  try { main = await C.rewrapKey(state.keyring.recovery, C.normRecoveryCode(code), newPass); } catch (e) {
+    if (e.code === 'WRONG_PASSPHRASE') { const x = new Error('That recovery code doesn’t match.'); x.code = 'WRONG_CODE'; throw x; }
+    throw e;
+  }
+  const key = await C.unwrapKey(main, newPass);
+  if (!(await opensVault(key))) throw new Error('That recovery code doesn’t open these notes.');
+  state.keyring = { ...state.keyring, main, updatedAt: Date.now() };
+  await meta.set('keyring', state.keyring);
+  await meta.set('keyringDirty', true); // the new passphrase goes to your other devices
+  await meta.del('keyringPending');
+  state.keys.m = key;
+  await opened();
+  changed();
+}
+// Setting up a device with the recovery code instead of the passphrase.
+export async function adoptKeyringWithCode(keyring, code, newPass, opts = {}) {
+  if (!keyring?.recovery) throw new Error('This vault has no recovery code. Use your passphrase.');
+  let main;
+  try { main = await C.rewrapKey(keyring.recovery, C.normRecoveryCode(code), newPass); } catch (e) {
+    if (e.code === 'WRONG_PASSPHRASE') { const x = new Error('That recovery code doesn’t match.'); x.code = 'WRONG_CODE'; throw x; }
+    throw e;
+  }
+  await adoptKeyring({ ...keyring, main, updatedAt: Date.now() }, newPass, opts);
+  await meta.set('keyringDirty', true);
+}
+
 export async function changePassphrase(oldPass, newPass) {
   const main = await C.rewrapKey(state.keyring.main, oldPass, newPass);
   state.keyring = { ...state.keyring, main, updatedAt: Date.now() };
@@ -356,19 +410,28 @@ export async function deleteNote(id) {
   changed();
 }
 
-export async function linkNotes(a, b) {
-  const na = state.notes.get(a);
-  const nb = state.notes.get(b);
-  if (!na || !nb || a === b) return;
-  if (!na.links.includes(b)) {
-    await saveNote({ ...na, links: [...na.links, b], suggested: na.suggested.filter((s) => s.id !== b) });
-  }
-  if (nb.suggested.some((s) => s.id === a)) await saveNote({ ...nb, suggested: nb.suggested.filter((s) => s.id !== a) });
+// Can this note go into that notebook? A sealed notebook only takes sealed
+// notes (typed notes, handwritten notes and whiteboards all ask here; before
+// 3 Dec 2026 only typed notes did). Returns why not, or null.
+export function moveBlocked(n, notebookId) {
+  const nb = state.notebooks.get(notebookId);
+  if (nb?.sealed && !n?.sealed) return 'Seal the note first to move it into a sealed notebook.';
+  return null;
 }
-export async function unlinkNotes(a, b) {
+
+// Links between notes. `auto`: made or undone by the map assistant, not you:
+// the notes aren't marked as edited (before 3 Dec 2026 they were, so
+// notebook lists reordered by themselves and, in a sync clash, an auto-link
+// could beat a real edit made on another device). Each save works on the
+// newest copy of the note (saveNote with a function), never an older one.
+export async function linkNotes(a, b, { auto = false } = {}) {
+  if (a === b || !state.notes.get(a) || !state.notes.get(b)) return;
+  await saveNote((n) => (n && !n.links.includes(b) ? { ...n, links: [...n.links, b], suggested: n.suggested.filter((s) => s.id !== b) } : null), { id: a, touch: !auto });
+  await saveNote((n) => (n && n.suggested.some((s) => s.id === a) ? { ...n, suggested: n.suggested.filter((s) => s.id !== a) } : null), { id: b, touch: false });
+}
+export async function unlinkNotes(a, b, { auto = false } = {}) {
   for (const [x, y] of [[a, b], [b, a]]) {
-    const n = state.notes.get(x);
-    if (n && n.links.includes(y)) await saveNote({ ...n, links: n.links.filter((l) => l !== y) });
+    await saveNote((n) => (n && n.links.includes(y) ? { ...n, links: n.links.filter((l) => l !== y) } : null), { id: x, touch: !auto });
   }
 }
 export async function dismissSuggestion(a, b) {
@@ -562,8 +625,9 @@ export async function deleteForever(id) {
   if (item.kind === 'notebook') await deleteNotebook(id); else await deleteNote(id);
 }
 
-// Clear out what has been in Recently deleted for 30 days (on unlock and
-// after a sync). `now` can be moved for testing.
+// Clear out what has been in Recently deleted for 30 days: 3 s after unlock,
+// every 12 hours (app.js), and when sealed notes are opened (sealed items
+// are only seen then). `now` can be moved for testing.
 export async function purgeBin(now = Date.now()) {
   let n = 0;
   for (const item of [...state.bin.values()]) {
@@ -726,6 +790,9 @@ export async function unlockSealed(passphrase) {
   state.hiddenSealed = 0;
   pageCache.clear();
   emit({ type: 'sealed' });
+  // Sealed things in Recently deleted are only seen while sealed notes are
+  // open, so their 30 days are checked now too (purgeBin otherwise missed them).
+  purgeBin().catch((e) => console.warn('purge', e));
 }
 
 export function lockSealed() {

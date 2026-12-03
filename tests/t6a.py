@@ -81,10 +81,7 @@ def steps(page):
     with page.expect_download(timeout=60000) as dl:
         J(f"Promise.all([import('./js/vault.js'), import('./js/export.js')]).then(([V, E]) => E.exportNotePdf(V.state.notes.get('{nid}')))")
     data = open(dl.value.path(), 'rb').read()
-    blue = J("""async (b64) => { const P = await import('./js/pdf.js'); const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0)); const { doc } = await P.openPdf(bytes);
-      const pg = await doc.getPage(1); const vp = pg.getViewport({ scale: 1.5 }); const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
-      await pg.render({ canvas: c, canvasContext: c.getContext('2d'), viewport: vp }).promise; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
-      let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 2] > 110 && d[i + 2] - d[i] > 60 && d[i] < 90) n++; return n; }""", __import__('base64').b64encode(data).decode())
+    blue = pdf_pixels(page, data, lambda r, g, b: b > 110 and b - r > 60 and r < 90, 'b > 110 && b - r > 60 && r < 90')
     print('chart-blue pixels in the exported PDF:', blue); assert blue > 200, 'exported text uses the default colour'
     # New whiteboard text starts in the default colour.
     nbid = J("""async () => { const V = await import('./js/vault.js'); const M = await import('./js/model.js');

@@ -20,6 +20,8 @@ mkdir -p dl/hershey && npm pack hersheytext@2.0.0 && tar -xzf hersheytext-2.0.0.
 
 ## Run
 
+`./runall.sh --webkit` runs the screens used most in Safari's engine (WebKit), as on iPad and iPhone. Setup once: `python3 -m playwright install webkit` and `python3 -m playwright install-deps webkit`. Any single test: `SB_BROWSER=webkit python3 t6t.py`. Headless WebKit has no clipboard permissions, no mouse wheel at phone size and no CDP, and draws pictures inside PDFs blank in the page, so PDF checks read the file in Python (`dbg.pdf_pixels`, needs `pypdfium2`).
+
 ```
 cd tests
 ./runall.sh                  # everything, about 20 minutes; results in runall.log ([0] = passed)
@@ -70,6 +72,7 @@ python3 t5r.py phone         # one test directly (needs the server: python3 serv
 | t6q | Mark up a document: the sheet, Word / PowerPoint / picture / PDF-with-bookmarks imports, several at once, unsupported files, cancel leaves nothing behind, Contents in handwritten notes (sections, You're here, survives adding pages), search finds document words |
 | t6d | Highlights: words under neat and sloppy highlights (PDF, handwriting, typed), colours, remove a slip, lasso "Add to highlights" |
 | t6s | Labels all one width; text size steps of 1; the brush copies formatting (once, or kept on) in typed notes, Today, from one handwritten text box to another and on whiteboards; one tap picks from the / menu even when it redraws under the finger; Title/Heading/Subheading size and colour from Settings (new notes, dark mode, PDF); settings changed on two devices merge per setting |
+| t6t | Whole-app review fixes (sealed notebook moves, auto-links not marking edits, sealed bin purge, no reading place or Markdown export for sealed notes, offline AI file), longer passphrases, recovery code (Settings, unlock screen, new device), sync notices on Today, one-tap toolbar and menu buttons with touch |
 
 Helpers: `dbg.py` (`run(steps, vp, mob)` creates a vault and runs steps; `SB_BASE` points it at another copy of the app),
 `mockgh.py` (in-memory GitHub Git Data API), `calib.py`, `hershey_ink.py`

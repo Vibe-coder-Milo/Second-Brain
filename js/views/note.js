@@ -2,7 +2,7 @@
 // handwritten notes hand over to the handwriting screen. A typed note can show
 // as one endless page or as A4 pages (editor/pages.js), chosen per note.
 
-import { html, raw, $, fmtDate, fmtTime, toast, debounce, isWide, downloadText } from '../util.js';
+import { html, raw, $, fmtDate, fmtTime, toast, debounce, isWide, downloadText, keepRecent } from '../util.js';
 import * as V from '../vault.js';
 import { state } from '../vault.js';
 import { isDarkUI, applyTextDefaults } from '../theme.js';
@@ -534,14 +534,8 @@ function mountTyped(el, params, ctx) {
     if (i < 0) i = kids.length - 1;
     const scrolled = sc === document.scrollingElement ? window.scrollY : sc.scrollTop;
     const place = { b: [...dom.children].indexOf(kids[i]), off: Math.round(kids[i].getBoundingClientRect().top - line), top: scrolled < 40, p: pager?.mode === 'next' ? pager.current() : null };
-    try {
-      const m = places();
-      delete m[id];
-      m[id] = place;
-      const keys = Object.keys(m);
-      for (const k of keys.slice(0, Math.max(0, keys.length - 200))) delete m[k];
-      localStorage.setItem(PLACE_KEY, JSON.stringify(m));
-    } catch { /* private mode */ }
+    // Sealed notes leave no trace outside the encrypted store: no place kept.
+    keepRecent(PLACE_KEY, id, note()?.sealed ? null : place);
   }
   // Put the note back at its saved place.
   function applyPlace() {
@@ -930,7 +924,8 @@ function mountTyped(el, params, ctx) {
     const dest = await notebookPicker({ title: 'Move to a notebook' });
     if (!dest) return;
     const nb = state.notebooks.get(dest.notebook);
-    if (nb?.sealed && !n.sealed) { toast('Seal the note first to move it into a sealed notebook.'); return; }
+    const why = V.moveBlocked(n, dest.notebook);
+    if (why) { toast(why); return; }
     await patch({ notebook: dest.notebook, section: dest.section, region: nb?.region || null, inbox: false, suggestedRegion: null, parent: null }, { force: true });
     toast(`Moved to ${nb?.title}`);
     drawHead();

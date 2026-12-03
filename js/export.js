@@ -6,7 +6,7 @@ import { state, notesIn } from './vault.js';
 import * as V from './vault.js';
 import { displayTitle, PAGE_W, A4_H, textFor } from './model.js';
 import { downloadBlob, toast } from './util.js';
-import { NOTE_FONT, TEXT_SIZE, boxSize, fontIdsIn, loadFonts, headsFor } from './fonts.js';
+import { NOTE_FONT, TEXT_SIZE, boxSize, fontIdsIn, loadFonts, headsFor, fontCss } from './fonts.js';
 
 export const safeName = (s) => String(s || 'note').replace(/[\\/:*?"<>|#^[\]\n\r]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 80) || 'note';
 const isoDate = (ts) => new Date(ts).toISOString().slice(0, 10);
@@ -96,8 +96,11 @@ async function zipNotes(list, place, name) {
   return new Blob([zip], { type: 'application/zip' });
 }
 
+// Every note as Markdown files, for keeping elsewhere. Sealed notes are left
+// out: the files aren't encrypted, and sealed notes never leave the app's
+// encrypted store (export one sealed note on its own if you need to).
 export async function exportAllMarkdown() {
-  const list = [...state.notes.values()];
+  const list = [...state.notes.values()].filter((n) => !n.sealed);
   const place = (n) => {
     if (n.daily) return 'Daily notes';
     const nb = n.notebook ? state.notebooks.get(n.notebook) : null;
@@ -191,7 +194,7 @@ async function typedCanvases(n, { px = PX, heading = true } = {}) {
   const layout = (ctx) => {
     let y = M;
     ctx.fillStyle = '#1B2A38';
-    ctx.font = "500 40px 'Spectral', Georgia, serif";
+    ctx.font = `500 40px ${fontCss(NOTE_FONT)}`; // the title, in the usual serif as on screen
     ctx.textBaseline = 'alphabetic';
     if (heading) {
       const title = displayTitle(n);

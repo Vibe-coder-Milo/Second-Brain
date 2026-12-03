@@ -4,12 +4,14 @@ A private, encrypted map of your notes, screenshots and ideas. Capture on your i
 
 ## How your data is protected
 
-- **Encrypted on your device.** Every note and image is encrypted (AES-256-GCM) before it's stored. The key is protected by your passphrase (PBKDF2, 600,000 rounds). There is no reset: lose the passphrase and the notes can't be opened.
+- **Encrypted on your device.** Every note and image is encrypted (AES-256-GCM) before it's stored. The key is protected by your passphrase (PBKDF2, 600,000 rounds). There is no reset: lose the passphrase and the notes can't be opened, unless you made a **recovery code** (below).
 - **This repo holds only the app.** Your notes never go in it. They live on your devices and, if you turn on sync, in a separate private repo as ciphertext.
 - **Text in screenshots is read on your device** (Tesseract). Nothing is uploaded for that.
 - **Search by meaning, related notes, reading handwriting and transcription run on your device too.** The small AI models are bundled in this repo and run in your browser; your notes and recordings never leave the device for them. The meaning index is stored encrypted, and sealed notes are only indexed while they're open.
 - **No third-party requests.** Fonts and libraries are bundled here. The only network calls the app makes are to `api.github.com` for your own sync repo.
 - **Touch ID or Face ID (optional, per device).** Turn it on in Settings → Security. A passkey on that device gives back a secret only after your fingerprint, face or the device's passcode (WebAuthn's PRF extension), and that secret locks a second copy of your key. The copy stays on that device: it's never synced and never in backups. Your passphrase still works, is asked for every 30 days so you don't forget it, and sealed notes always need their own passphrase. The device's passcode can stand in for Touch ID or Face ID, so keep it to yourself. Needs iPadOS or iOS 18 or later (or a browser with passkey PRF support). The lock screen asks for it as soon as the app opens; if nothing appears, tap **Unlock with Touch ID or Face ID**. If turning it on doesn't work on an iPhone or iPad, check Settings → General → AutoFill & Passwords (turn on Passwords, Apple's own) and Settings → Face ID & Passcode → Password AutoFill; the app says this when it fails.
+- **Recovery code (do this once).** Settings → Security → **Make a recovery code**: enter your passphrase and write the code down or print it, and keep it somewhere safe away from your devices. It's shown only once. If you ever forget your passphrase, tap **Forgot your passphrase? Use your recovery code** on the unlock screen (or when setting up a device), type the code and choose a new passphrase. Making a new code stops the old one working. Anyone with the code and your app could open your notes, so keep it private.
+- **New passphrases** need at least 14 characters, or four or more words (passphrases you already use keep working).
 - **Sealed notes** have their own second passphrase, stay hidden until you open them, and are never included in anything shared with Claude.
 - **Claude only sees what you copy into a chat.** The app builds the request; you paste it; you import the reply and approve every change.
 
@@ -33,7 +35,7 @@ In this repo: **Settings → Pages → Build and deployment → Deploy from a br
 ### 2. Install it on your iPhone
 Open the link in **Safari → Share → Add to Home Screen**. Use it from the Home Screen icon: that's what keeps its storage safe from Safari's automatic clean-up, and makes it work offline. The notes on a device live with that Home Screen icon: removing the icon can delete them from that device. Updates never need that (tap the update bar). If you do remove it (for example to get a new app icon), first **Settings → Sync now** until it says Synced, then add it again and choose **Set up from another device**.
 
-Then choose **Start a new second brain** and set a passphrase. Four or more random words is easy to type and hard to guess.
+Then choose **Start a new second brain** and set a passphrase (14+ characters, or four or more words). Four or more random words is easy to type and hard to guess. Then make a **recovery code** in Settings → Security.
 
 ### 3. Turn on sync (phone ↔ iPad ↔ computer)
 1. Create a **private** repo, e.g. `second-brain-data`, and tick *Add a README*.
@@ -45,7 +47,7 @@ Then choose **Start a new second brain** and set a passphrase. Four or more rand
 
 On each other device, open the same link and choose **Set up from another device** with the same repo, token and passphrase.
 
-The app syncs a few seconds after each change, straight away when you leave it (home screen or another app), when you come back to it, and every 3 minutes while it's open. **Settings → Sync now** does it on the spot. Every sync is one commit, so the data repo's history doubles as version history. Edits made on two devices before they sync are both kept: the newer one wins and the other becomes a "conflict copy" in your inbox.
+The app syncs a few seconds after each change, straight away when you leave it (home screen or another app), when you come back to it, and every 3 minutes while it's open. **Settings → Sync now** does it on the spot. Every sync is one commit, so the data repo's history doubles as version history. Edits made on two devices before they sync are both kept: the newer one wins and the other becomes a "conflict copy" in your inbox. **Sync warnings** on Today (and in Settings): when your GitHub token expires within a week (enter its expiry date under Settings → Sync → Change repo or token; GitHub shows it when you make the token), and when this device hasn't synced for three days (with a **Sync now** button).
 
 ## Everyday use
 

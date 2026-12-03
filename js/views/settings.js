@@ -1,14 +1,14 @@
 // Settings: sync, security, sealed notes, regions, backup.
 
-import { html, raw, $, fmtAgo, toast, downloadText, isoDay } from '../util.js';
+import { html, raw, $, fmtAgo, toast, downloadText, isoDay, copyText } from '../util.js';
 import * as V from '../vault.js';
 import { state } from '../vault.js';
 import { meta } from '../db.js';
 import { PALETTE, TEXT_DEFAULT_COLORS, REGION_COLOUR_NAMES, regionColors, withNewText } from '../model.js';
 import { FONT_IDS, TEXT_SIZES, TEXT_SIZE, HEAD_SIZES, HEAD_NAMES, headSize, fontCss } from '../fonts.js';
 import { passphraseStrength } from '../crypto.js';
-import { probe, syncNow, explainError } from '../sync.js';
-import { confirmSheet, openSheet, popover } from '../ui.js';
+import { probe, syncNow, explainError, syncNotices, tokenExpiresAt } from '../sync.js';
+import { confirmSheet, openSheet, popover, passphraseSheet } from '../ui.js';
 import * as C from '../crypto.js';
 import * as B from '../deviceunlock.js';
 import { syncFields, readSyncFields } from './gate.js';
@@ -84,6 +84,28 @@ function bindTextPrefs(main) {
       p.el.querySelectorAll('[data-hc]').forEach((b) => { b.onclick = () => { p.close(); save({ [`h${lv}Color`]: b.dataset.hc || null }); }; });
     }
   });
+}
+
+// The recovery code, shown once: to write down or print, never kept here.
+function showRecoveryCode(code) {
+  const s = openSheet(`${html`<div class="stack" style="display:flex;flex-direction:column;gap:14px">
+    <h2 class="page-title" style="font-size:26px">Your recovery code</h2>
+    <p class="muted" style="margin:0">Write it down or print it, and keep it somewhere safe, away from your iPad and phone. It’s shown only this once. With it and a new passphrase, anyone can open your notes, so keep it private.</p>
+    <p class="rc-code" aria-label="Recovery code">${code}</p>
+    <div class="btn-row" data-noprint><button type="button" class="btn" data-rc="print">Print</button><button type="button" class="btn" data-rc="copy">Copy</button></div>
+    <button type="button" class="btn btn-primary btn-block" data-rc="done" data-noprint>Done, I’ve kept it safe</button>
+  </div>`}`, { label: 'Your recovery code' });
+  const overlay = s.el.closest('.overlay');
+  overlay?.classList.add('rc-sheet');
+  s.el.querySelector('[data-rc=done]').onclick = () => s.close();
+  s.el.querySelector('[data-rc=copy]').onclick = async () => { await copyText(code); toast('Copied. Paste it somewhere safe, then clear it.'); };
+  s.el.querySelector('[data-rc=print]').onclick = () => {
+    document.body.classList.add('rc-printing');
+    const off = () => { document.body.classList.remove('rc-printing'); window.removeEventListener('afterprint', off); };
+    window.addEventListener('afterprint', off);
+    window.print();
+    setTimeout(off, 60000);
+  };
 }
 
 // Turning on Touch ID / Face ID: check the passphrase, make a passkey, then
@@ -189,6 +211,8 @@ export function mount(main, params, ctx) {
             ${s.state === 'syncing' ? 'Syncing…' : s.state === 'uploading' ? `Uploading in batches${s.left ? `, ${s.left} left` : ''}` : s.state === 'error' ? s.message : s.state === 'offline' ? 'Offline. Changes will sync when you’re back online.' : `Synced ${fmtAgo(s.lastSyncAt)}`}</p>
           ${s.state === 'uploading' ? html`<p class="hint">GitHub accepts about 500 uploads an hour, so after a big import (lots of PDF pages) the rest goes up in batches${s.resumeAt && s.resumeAt - Date.now() > 90000 ? `, next at ${new Date(s.resumeAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}. New edits go first. It carries on whenever the app is open.</p>` : ''}
           <p class="hint">Encrypted notes sync to <strong>${sync.owner}/${sync.repo}</strong> (${sync.branch}). GitHub only ever sees scrambled data.</p>
+          ${syncNotices().map((x) => html`<p class="notice warn">${raw(icons.cloudErr({ size: 18 }))}<span>${x.text}</span></p>`)}
+          ${tokenExpiresAt() ? html`<p class="hint">Your GitHub token expires on ${new Date(tokenExpiresAt()).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}.</p>` : html`<p class="hint">Add when your GitHub token expires (Change repo or token) and the app will remind you a week before.</p>`}
           <div class="btn-row">
             <button type="button" class="btn" data-act="sync-now">Sync now</button>
             <button type="button" class="btn btn-ghost" data-act="edit-sync">Change repo or token</button>
@@ -237,6 +261,13 @@ export function mount(main, params, ctx) {
         <div class="btn-row">
           <button type="button" class="btn" data-act="lock">${icons.lock({ size: 16 })}Lock now</button>
           <button type="button" class="btn btn-ghost" data-act="pw" aria-expanded="${pwOpen ? 'true' : 'false'}">Change passphrase</button>
+        </div>
+        <div class="rc-box">
+          <h3 class="set-sub" id="s-rc-h">Recovery code</h3>
+          <p class="hint">${V.hasRecovery()
+            ? `Made ${state.keyring.recoveryAt ? `on ${new Date(state.keyring.recoveryAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}` : 'on another device'}. If you forget your passphrase, it opens your notes and lets you choose a new one. Making a new code stops the old one working.`
+            : 'If you forget your passphrase, a recovery code is the only other way back in. Make one, write it down or print it, and keep it somewhere safe, away from your devices.'}</p>
+          <div class="btn-row"><button type="button" class="btn" data-act="recovery">${V.hasRecovery() ? 'Make a new recovery code' : 'Make a recovery code'}</button></div>
         </div>
         ${pwOpen ? html`<form id="pw-form" novalidate style="display:flex;flex-direction:column;gap:12px">
           <div class="field"><label for="pw-old">Current passphrase</label><input id="pw-old" type="password" autocomplete="current-password"></div>
@@ -298,7 +329,7 @@ export function mount(main, params, ctx) {
         <h2 id="s-backup">Backup</h2>
         <p class="hint">Download everything as one encrypted file. You’ll need your passphrase to restore it.</p>
         <div class="btn-row"><button type="button" class="btn" data-act="backup">Download encrypted backup</button></div>
-        <p class="hint">Or take your notes anywhere: every note as a Markdown file, with images and handwritten pages as pictures, in one zip. This copy is <strong>not</strong> encrypted, so keep it somewhere safe.</p>
+        <p class="hint">Or take your notes anywhere: every note as a Markdown file, with images and handwritten pages as pictures, in one zip. This copy is <strong>not</strong> encrypted, so keep it somewhere safe. Sealed notes are left out.</p>
         <div class="btn-row"><button type="button" class="btn" data-act="export-md">Export everything as Markdown</button></div>
         <p class="hint">Deleted something by mistake? <a href="#/deleted">Recently deleted</a> keeps notes, boards and notebooks for 30 days.</p>
       </section>
@@ -374,6 +405,13 @@ export function mount(main, params, ctx) {
       };
     }
     on('[data-act=pw]', () => { pwOpen = !pwOpen; draw(); });
+    on('[data-act=recovery]', async () => {
+      let code = null;
+      const ok = await passphraseSheet({ title: V.hasRecovery() ? 'Make a new recovery code' : 'Make a recovery code', body: 'Enter your passphrase to make it.', confirmLabel: 'Make the code', check: async (p) => { code = await V.makeRecoveryCode(p); } });
+      if (!ok || !code) return;
+      showRecoveryCode(code);
+      draw();
+    });
     const pf = $('#pw-form', main);
     if (pf) {
       pf.onsubmit = async (e) => {

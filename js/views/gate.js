@@ -33,7 +33,9 @@ export async function renderUnlock(root) {
         ${due ? html`<p class="hint">It’s been a month, so enter your passphrase this time, to keep it fresh in your mind. ${B.bioName[0].toUpperCase() + B.bioName.slice(1)} works again after.</p>` : ''}
       </div>
       <p class="error" id="err" role="alert" hidden></p>
-      <p class="hint">There is no reset. Without your passphrase, nobody can open these notes, not even you.</p>
+      ${V.hasRecovery()
+        ? html`<button type="button" class="btn btn-ghost btn-block" id="forgot">Forgot your passphrase? Use your recovery code</button>`
+        : html`<p class="hint">There is no reset. Without your passphrase, nobody can open these notes, not even you.</p>`}
     </form>
     ${last ? html`<p class="foot"><span style="color:var(--good);display:inline-flex">${icons.cloud({ size: 16, sw: 2 })}</span>Last synced ${fmtDate(last)} at ${fmtTime(last)}, encrypted</p>` : ''}
   </div>`}`;
@@ -63,6 +65,7 @@ export async function renderUnlock(root) {
       $('#pass', root).select();
     }
   };
+  $('#forgot', root)?.addEventListener('click', () => recoverForm(root));
   if (!bioOn) return;
   const bio = $('#bio', root);
   $('#use-pass', root).onclick = showPass;
@@ -90,6 +93,54 @@ export async function renderUnlock(root) {
   };
   bio.onclick = () => tryBio(false);
   if (document.visibilityState === 'visible') setTimeout(() => tryBio(true), 250);
+}
+
+// Forgot the passphrase: the recovery code and a new passphrase open the notes.
+function recoverForm(root) {
+  const form = $('#unlock', root);
+  form.innerHTML = `${html`
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <h1>Use your recovery code</h1>
+      <p class="muted" style="margin:0">Type the code you wrote down, then choose a new passphrase. Your other devices will ask for the new one.</p>
+    </div>
+    ${recoveryFields('rc')}
+    <p class="error" id="err" role="alert" hidden></p>
+    <button class="btn btn-primary btn-block" type="submit">Unlock and keep the new passphrase</button>
+    <button class="btn btn-ghost btn-block" type="button" id="rc-back">Back</button>`}`;
+  $('#rc-back', root).onclick = () => renderUnlock(root);
+  $('#rc-code', root).focus();
+  const err = $('#err', root);
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const got = readRecoveryFields(root, 'rc');
+    if (got.error) { err.textContent = got.error; err.hidden = false; return; }
+    const btn = form.querySelector('[type=submit]');
+    btn.disabled = true;
+    btn.textContent = 'Unlocking…';
+    err.hidden = true;
+    try {
+      await V.recoverWithCode(got.code, got.pass);
+      (await import('../deviceunlock.js')).passphraseUsed().catch(() => {});
+    } catch (ex) {
+      err.textContent = ex.message || 'That didn’t work.';
+      err.hidden = false;
+      btn.disabled = false;
+      btn.textContent = 'Unlock and keep the new passphrase';
+    }
+  };
+}
+const recoveryFields = (prefix) => html`
+  <div class="field"><label for="${prefix}-code">Recovery code</label><input id="${prefix}-code" type="text" autocapitalize="characters" autocorrect="off" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XX"></div>
+  <div class="field"><label for="${prefix}-p1">New passphrase</label><input id="${prefix}-p1" type="password" autocomplete="new-password"></div>
+  <div class="field"><label for="${prefix}-p2">Type it again</label><input id="${prefix}-p2" type="password" autocomplete="new-password"></div>`;
+function readRecoveryFields(root, prefix) {
+  const code = $(`#${prefix}-code`, root).value.trim();
+  const pass = $(`#${prefix}-p1`, root).value;
+  if (!code || !pass) return { error: 'Type the recovery code and a new passphrase.' };
+  const st = passphraseStrength(pass);
+  if (!st.ok) return { error: st.msg };
+  if (pass !== $(`#${prefix}-p2`, root).value) return { error: 'The passphrases don’t match.' };
+  return { code, pass };
 }
 
 export function renderOnboarding(root, step = 'choose') {
@@ -153,12 +204,13 @@ export function syncFields(prefix = 'gh', cur = {}) {
       <div class="field"><label for="${prefix}-repo">Data repo</label><input id="${prefix}-repo" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" value="${cur.repo || 'second-brain-data'}"></div>
     </div>
     <div class="field"><label for="${prefix}-branch">Branch</label><input id="${prefix}-branch" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" value="${cur.branch || 'main'}"></div>
-    <div class="field"><label for="${prefix}-token">Access token</label><input id="${prefix}-token" type="password" autocomplete="off" spellcheck="false" placeholder="${cur.token ? 'Saved. Paste a new one to replace it' : 'github_pat_…'}"><p class="hint">A fine-grained token with access to only this repo, and Contents set to Read and write.</p></div>`;
+    <div class="field"><label for="${prefix}-token">Access token</label><input id="${prefix}-token" type="password" autocomplete="off" spellcheck="false" placeholder="${cur.token ? 'Saved. Paste a new one to replace it' : 'github_pat_…'}"><p class="hint">A fine-grained token with access to only this repo, and Contents set to Read and write.</p></div>
+    <div class="field"><label for="${prefix}-expires">Token expires on</label><input id="${prefix}-expires" type="date" value="${cur.expires || ''}"><p class="hint">GitHub shows this when you make the token. The app reminds you a week before, so sync doesn’t stop by surprise.</p></div>`;
 }
 
 export function readSyncFields(root, prefix = 'gh', cur = {}) {
   const v = (k) => $(`#${prefix}-${k}`, root).value.trim();
-  return { owner: v('owner'), repo: v('repo'), branch: v('branch') || 'main', token: v('token') || cur.token || '' };
+  return { owner: v('owner'), repo: v('repo'), branch: v('branch') || 'main', token: v('token') || cur.token || '', expires: v('expires') || (v('token') ? null : cur.expires || null) };
 }
 
 function join(box, go) {
@@ -168,17 +220,28 @@ function join(box, go) {
     <p class="muted" style="margin:0">Use the same repo, token and passphrase as your other device. Your notes download encrypted and unlock here.</p>
     <form id="f" novalidate class="stack">
       ${syncFields('j')}
-      <div class="field"><label for="jp">Passphrase</label><input id="jp" type="password" autocomplete="current-password"></div>
+      <div class="field" id="j-pass"><label for="jp">Passphrase</label><input id="jp" type="password" autocomplete="current-password"></div>
+      <div id="j-rc" hidden style="display:flex;flex-direction:column;gap:16px">${recoveryFields('jr')}</div>
+      <button type="button" class="btn btn-ghost btn-block" id="j-forgot">Forgot your passphrase? Use your recovery code</button>
       <p class="error" id="err" role="alert" hidden></p>
       <button class="btn btn-primary btn-block" type="submit">Connect and download</button>
     </form>`}`;
+  let useCode = false;
+  $('#j-forgot', box).onclick = () => {
+    useCode = !useCode;
+    $('#j-pass', box).hidden = useCode;
+    $('#j-rc', box).hidden = !useCode;
+    $('#j-forgot', box).textContent = useCode ? 'Use my passphrase instead' : 'Forgot your passphrase? Use your recovery code';
+  };
   box.querySelector('[data-back]').onclick = () => go('choose');
   $('#f', box).onsubmit = async (e) => {
     e.preventDefault();
     const err = $('#err', box);
     const cfg = readSyncFields(box, 'j');
     const pass = $('#jp', box).value;
-    if (!cfg.owner || !cfg.repo || !cfg.token || !pass) { err.textContent = 'Fill in every field.'; err.hidden = false; return; }
+    const rc = useCode ? readRecoveryFields(box, 'jr') : null;
+    if (rc?.error) { err.textContent = rc.error; err.hidden = false; return; }
+    if (!cfg.owner || !cfg.repo || !cfg.token || (!useCode && !pass)) { err.textContent = 'Fill in every field.'; err.hidden = false; return; }
     const btn = e.target.querySelector('[type=submit]');
     btn.disabled = true;
     btn.textContent = 'Connecting…';
@@ -187,7 +250,8 @@ function join(box, go) {
       const remote = await fetchRemoteKeyring(new GitHub(cfg));
       if (!remote) throw new Error('No second brain found in that repo yet. Set it up on your first device, or start a new one here.');
       btn.textContent = 'Unlocking…';
-      await V.adoptKeyring(remote.keyring, pass, { keyringSha: remote.sha });
+      if (rc) await V.adoptKeyringWithCode(remote.keyring, rc.code, rc.pass, { keyringSha: remote.sha });
+      else await V.adoptKeyring(remote.keyring, pass, { keyringSha: remote.sha });
       await V.updateDevice({ sync: cfg });
       syncNow({ quiet: true }).catch(() => {});
     } catch (ex) {

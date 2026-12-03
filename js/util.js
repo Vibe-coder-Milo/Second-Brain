@@ -26,6 +26,20 @@ export function html(strings, ...vals) {
   return new Raw(out);
 }
 
+// A small per-device memory in localStorage (not private: ids and places
+// only, never words): `id -> value`, the newest `max` kept. `value` null
+// forgets the id. Used for where you were reading in typed and handwritten notes.
+export function keepRecent(key, id, value, max = 200) {
+  try {
+    const m = JSON.parse(localStorage.getItem(key)) || {};
+    delete m[id];
+    if (value != null) m[id] = value;
+    const keys = Object.keys(m);
+    for (const k of keys.slice(0, Math.max(0, keys.length - max))) delete m[k];
+    localStorage.setItem(key, JSON.stringify(m));
+  } catch { /* private mode */ }
+}
+
 export function uid(prefix = 'n') {
   const rand = crypto.getRandomValues(new Uint32Array(2));
   return `${prefix}_${Date.now().toString(36)}${rand[0].toString(36)}${rand[1].toString(36).slice(0, 4)}`;

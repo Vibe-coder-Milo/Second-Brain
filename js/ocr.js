@@ -70,14 +70,15 @@ export async function runOcrQueue() {
         console.warn('OCR failed', e);
         status = 'error';
       }
-      const fresh = state.notes.get(note.id);
-      if (!fresh) continue;
-      const filesNext = fresh.files.map((f) => (f.id === file.id ? { ...f, ocr: text, ocrStatus: status } : f));
-      const patch = { ...fresh, files: filesNext };
-      if (fresh.titleAuto && !fresh.title && text && !fresh.body.trim()) {
-        patch.title = firstLine(text, 70);
-      }
-      await saveNote(patch, { touch: false });
+      if (!state.notes.get(note.id)) continue;
+      // Added to the newest copy when its save's turn comes, so an edit made
+      // while the picture was being read is never written over.
+      await saveNote((fresh) => {
+        if (!fresh) return null;
+        const patch = { ...fresh, files: fresh.files.map((f) => (f.id === file.id ? { ...f, ocr: text, ocrStatus: status } : f)) };
+        if (fresh.titleAuto && !fresh.title && text && !fresh.body.trim()) patch.title = firstLine(text, 70);
+        return patch;
+      }, { id: note.id, touch: false });
       emit({ type: 'ocr', id: note.id });
     }
   } finally {

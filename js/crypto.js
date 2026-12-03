@@ -111,6 +111,24 @@ export async function unwrapKeyFromDevice(blob, secret) {
   return key;
 }
 
+// ---- Recovery code ------------------------------------------------------------
+// A second way in if the passphrase is forgotten: 128 random bits written as
+// 26 letters and digits in groups of four (no 0/O or 1/I/L mix-ups). It locks
+// another copy of the same data key, like a passphrase does, and is shown once
+// for the owner to write down or print. Typing tolerates case, spaces and dashes.
+const CODE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'; // Crockford base 32
+export function newRecoveryCode() {
+  const bytes = randomBytes(17);
+  let bits = 0; let acc = 0; let out = '';
+  for (const b of bytes) {
+    acc = (acc << 8) | b; bits += 8;
+    while (bits >= 5 && out.length < 26) { bits -= 5; out += CODE_ALPHABET[(acc >> bits) & 31]; }
+  }
+  bytes.fill(0);
+  return out.match(/.{1,4}/g).join('-');
+}
+export const normRecoveryCode = (code) => String(code || '').toUpperCase().replace(/[\s-]+/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+
 // Re-protect the same data key with a new passphrase.
 export async function rewrapKey(wrapped, oldPass, newPass) {
   const raw = await unwrapRaw(wrapped, oldPass);
@@ -148,10 +166,14 @@ export async function decryptBytes(key, id, packed) {
   return new Uint8Array(pt);
 }
 
+// New passphrases (making a vault, changing it, sealed notes): at least 14
+// characters, or four or more words (since 3 Dec 2026; 10 characters were
+// enough before). The encrypted copy sits on GitHub, so a short passphrase is
+// the weak spot. Passphrases already in use keep working.
 export function passphraseStrength(p) {
   const s = String(p || '');
-  if (s.length < 10) return { ok: false, msg: 'Use at least 10 characters. Four random words works well.' };
-  const kinds = [/[a-z]/, /[A-Z]/, /[0-9]/, /[^a-zA-Z0-9]/].filter((r) => r.test(s)).length;
-  if (s.length < 14 && kinds < 3) return { ok: true, msg: 'Okay. Longer is stronger: try adding another word.' };
+  const words = s.trim().split(/\s+/).filter((w) => w.length >= 2).length;
+  if (s.length < 14 && !(words >= 4 && s.length >= 12)) return { ok: false, msg: 'Use at least 14 characters, or four or more words. Four random words works well.' };
+  if (s.length < 20 && words < 4) return { ok: true, msg: 'Okay. Longer is stronger: try adding another word.' };
   return { ok: true, msg: 'Strong.' };
 }

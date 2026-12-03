@@ -8,7 +8,7 @@
 
 import { state } from './vault.js';
 import { displayTitle, PAGE_W, A4_H, PAPER_COLORS, textFor } from './model.js';
-import { NOTE_FONT, TEXT_SIZE, fontIdsIn, loadFonts, headsFor } from './fonts.js';
+import { NOTE_FONT, TEXT_SIZE, fontIdsIn, loadFonts, headsFor, fontCss } from './fonts.js';
 import { flow, unitsOfJson, REF_W, MARGIN, seenWidth } from './editor/pages.js';
 
 // Space above a block on screen (CSS), in text sizes: between blocks, before
@@ -42,7 +42,7 @@ export async function pagedCanvases(n, { px = 1240 } = {}) {
 
   // The title (below the line with the region and date on screen) and pictures.
   const title = displayTitle(n);
-  const titleFont = `500 ${30 * u}px 'Spectral', Georgia, serif`;
+  const titleFont = `500 ${30 * u}px ${fontCss(NOTE_FONT)}`; // titles are in the usual serif, as on screen
   probe.font = titleFont;
   const titleLines = [];
   let line = '';

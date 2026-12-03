@@ -1,7 +1,7 @@
 // A handwritten note: pages you write on with Apple Pencil, with text boxes,
 // stickers, post-its, photos and imported PDF pages.
 
-import { html, raw, $, fmtDate, toast, debounce, isWide, uid, copyText } from '../util.js';
+import { html, raw, $, fmtDate, toast, debounce, isWide, uid, copyText, keepRecent } from '../util.js';
 import { readStrokes, readNote, handOn } from '../handwriting.js';
 import * as V from '../vault.js';
 import { state } from '../vault.js';
@@ -59,14 +59,8 @@ export function mount(el, params, ctx) {
     // app at other sizes; a notebook hides its note on a narrow window): the
     // page "in view" then is page 1, whatever you were reading.
     if (document.visibilityState !== 'visible' || !el.isConnected || !el.getClientRects().length) return;
-    try {
-      const m = lastPages();
-      delete m[id];
-      m[id] = pageId;
-      const keys = Object.keys(m);
-      for (const k of keys.slice(0, Math.max(0, keys.length - 200))) delete m[k];
-      localStorage.setItem(LAST_KEY, JSON.stringify(m));
-    } catch { /* private mode */ }
+    // Sealed notes leave no trace outside the encrypted store: no page kept.
+    keepRecent(LAST_KEY, id, note()?.sealed ? null : pageId);
   };
   const favs = () => state.config.favColors || DEFAULT_FAVS;
 
@@ -1459,7 +1453,9 @@ export function mount(el, params, ctx) {
     if (act === 'finger') { tool.fingerDraw = !tool.fingerDraw; surface.penSeen = false; surface.updateTouchAction(); saveTool(); toast(tool.fingerDraw ? 'Your finger writes now. Two fingers or the page bar to move around.' : 'Fingers scroll. Apple Pencil writes.'); }
     if (act === 'notebook') {
       const dest = await notebookPicker({ title: 'Move to a notebook' });
-      if (dest) {
+      const why = dest && V.moveBlocked(note(), dest.notebook);
+      if (why) toast(why);
+      else if (dest) {
         const nb = state.notebooks.get(dest.notebook);
         await V.saveNote({ ...note(), notebook: dest.notebook, section: dest.section, region: nb?.region || null, inbox: false, parent: null });
         toast(`Moved to ${nb?.title}`);

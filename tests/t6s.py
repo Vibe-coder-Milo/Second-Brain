@@ -90,10 +90,7 @@ def steps(page):
     with page.expect_download(timeout=60000) as dl:
         J(f"Promise.all([import('./js/vault.js'), import('./js/export.js')]).then(([V, E]) => E.exportNotePdf(V.state.notes.get('{nid2}')))")
     data = open(dl.value.path(), 'rb').read()
-    red = J("""async (b64) => { const P = await import('./js/pdf.js'); const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0)); const { doc } = await P.openPdf(bytes);
-      const pg = await doc.getPage(1); const vp = pg.getViewport({ scale: 1.5 }); const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
-      await pg.render({ canvas: c, canvasContext: c.getContext('2d'), viewport: vp }).promise; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
-      let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 120 && d[i] - d[i + 1] > 70 && d[i] - d[i + 2] > 70) n++; return n; }""", __import__('base64').b64encode(data).decode())
+    red = pdf_pixels(page, data, lambda r, g, b: r > 120 and r - g > 70 and r - b > 70, 'r > 120 && r - g > 70 && r - b > 70')
     print('red pixels in the PDF:', red); assert red > 200, 'the exported title uses its colour'
 
     # ---- 2b. A text box on a handwritten page shows the default size (14), not 18 (v29.6).

@@ -157,7 +157,7 @@ export async function autoLink() {
     }
   }
   if (!made.length) return 0;
-  for (const m of made) await V.linkNotes(m.a, m.b);
+  for (const m of made) await V.linkNotes(m.a, m.b, { auto: true });
   const at = Date.now();
   const entries = made.map((m) => ({ id: `${at}-${m.a}-${m.b}`, at, link: true, note: m.a, other: m.b, title: `${titleOf(m.a)} and ${titleOf(m.b)}`, by: 'organiser' }));
   await V.updateDevice({ organiserLog: [...entries, ...(state.device?.organiserLog || [])].slice(0, 40) });

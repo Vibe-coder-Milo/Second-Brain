@@ -6,11 +6,13 @@
 import { meta, records, files } from './db.js';
 import { state, emit, applyRemoteRecord, forgetNote, decryptEnv, saveNote, saveNotebook, CONFIG_ID, replaceConfig, remoteKeyring as takeRemoteKeyring, forgetPageCache, decodePageBytes, encodePageBytes } from './vault.js';
 import * as C from './crypto.js';
-import { textToB64, b64ToText, bytesToB64, b64ToBytes, debounce } from './util.js';
+import { textToB64, b64ToText, bytesToB64, b64ToBytes, debounce, uid } from './util.js';
 // (bytesToB64 / b64ToBytes carry encrypted file payloads.)
 import { normNote, normNotebook, displayTitle, hasPages, mergeConfig } from './model.js';
 
 const apiBase = () => 'https://api.github.com';
+
+let tokenExpiry = null; // from GitHub's answers, when readable
 
 export class GitHub {
   constructor({ owner, repo, branch = 'main', token }) {
@@ -28,6 +30,9 @@ export class GitHub {
       body: body ? JSON.stringify(body) : undefined,
       cache: 'no-store',
     });
+    // GitHub says when the token expires (if the browser is allowed to read it).
+    const exp = res.headers.get('github-authentication-token-expiration');
+    if (exp) tokenExpiry = exp;
     if (!res.ok) {
       const e = new Error(`GitHub ${res.status}`);
       e.status = res.status;
@@ -405,7 +410,7 @@ async function attemptSync(gh) {
     }
     const copy = await saveNote({
       ...normNote({ ...loser }),
-      id: `n_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`,
+      id: uid('n'),
       title: `${displayTitle(loser)} (conflict copy)`,
       titleAuto: false,
       inbox: true,
@@ -651,4 +656,35 @@ export async function pageAt(pageId, ref) {
   const key = state.keys[k];
   if (!key) throw new Error('Unlock sealed notes to see this version.');
   return decodePageBytes(await C.decryptBytes(key, pageId, data));
+}
+
+// ---- Sync health ------------------------------------------------------------
+// Things the owner should know before sync stops quietly (shown on Today and
+// in Settings): the GitHub token expiring within a week (the date entered in
+// Settings, or the one GitHub gives), and this device not having synced for
+// three days. Plain sentences; the `act` says which button goes with it.
+export const TOKEN_WARN_DAYS = 7;
+export const STALE_DAYS = 3;
+export function tokenExpiresAt() {
+  const set = state.device?.sync?.expires;
+  const t = set ? Date.parse(`${set}T23:59:59`) : tokenExpiry ? Date.parse(tokenExpiry.replace(' UTC', 'Z').replace(' ', 'T')) : NaN;
+  return Number.isFinite(t) ? t : null;
+}
+export function syncNotices(now = Date.now()) {
+  const out = [];
+  if (!state.device?.sync?.token) return out;
+  const exp = tokenExpiresAt();
+  if (exp) {
+    const day0 = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
+    const days = Math.round((day0(exp) - day0(now)) / 86400000); // calendar days: 6 Dec is 3 days from 3 Dec
+    const when = new Date(exp).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+    if (exp <= now) out.push({ kind: 'token', text: `Your GitHub sync key expired on ${when}. Make a new one on GitHub and paste it in Settings, Sync, so your devices keep in step.`, act: 'settings' });
+    else if (days <= TOKEN_WARN_DAYS) out.push({ kind: 'token', text: `Your GitHub sync key expires on ${when} (${days <= 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`}). Make a new one on GitHub and paste it in Settings, Sync.`, act: 'settings' });
+  }
+  const last = state.sync.lastSyncAt;
+  if (last && now - last > STALE_DAYS * 86400000) {
+    const days = Math.floor((now - last) / 86400000);
+    out.push({ kind: 'stale', text: `This device last synced ${days} days ago, so it may be missing changes from your other devices.`, act: 'sync' });
+  }
+  return out;
 }

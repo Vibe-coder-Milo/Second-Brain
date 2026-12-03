@@ -185,7 +185,7 @@ export async function undo(entryId) {
   if (!e) return false;
   // A link the assistant made: unlink, and don't make it again.
   if (e.link) {
-    await V.unlinkNotes(e.note, e.other);
+    await V.unlinkNotes(e.note, e.other, { auto: true });
     const { notRelated } = await import('./mapassist.js');
     await notRelated(e.note, e.other);
     await V.updateDevice({ organiserLog: log.filter((x) => x.id !== entryId) });

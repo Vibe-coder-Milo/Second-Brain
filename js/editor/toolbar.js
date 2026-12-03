@@ -10,7 +10,7 @@ import { searchNotes, displayTitle } from '../model.js';
 import { readClipboardImages } from '../clipimages.js';
 import * as R from './rich.js';
 import { TEXT_PALETTE, HL_PALETTE, colourName, suggestKey } from './rich.js';
-import { FONTS, NOTE_FONT, TEXT_SIZE } from '../fonts.js';
+import { FONTS, NOTE_FONT, TEXT_SIZE, MARK_MIN, MARK_MAX } from '../fonts.js';
 import { POSTIT_COLORS } from '../stickers.js';
 import { isDarkUI, darkInk, darkHighlight } from '../theme.js';
 
@@ -234,7 +234,10 @@ function wireBars(bars, editor, opts, kind) {
     p.el.querySelectorAll('[data-ins]').forEach((x) => { x.onclick = () => { p.close(); if (x.dataset.ins === 'record') opts.onRecord?.(); else runAction(editor, x.dataset.ins, b, opts); }; });
   };
 
-  const onDown = (e) => { if (e.target.closest('button')) e.preventDefault(); };
+  // Keep the note's focus and selection when a button is clicked with a mouse.
+  // Not for touch: Safari's engine then drops the tap's click, so a tap on
+  // Bold did nothing (3 Dec 2026); a tapped button doesn't take focus on iPad.
+  const onDown = (e) => { if (e.pointerType === 'mouse' && e.target.closest('button')) e.preventDefault(); };
   const onClick = async (e) => {
     const b = e.target.closest('button');
     if (!b) return;
@@ -253,8 +256,8 @@ function wireBars(bars, editor, opts, kind) {
       }
       case 'insert': insertMenu(b); break;
       case 'font': fontMenu(editor, b, opts); break;
-      case 'smaller': sized(-1, 8, 72); break;
-      case 'larger': sized(1, 8, 72); break;
+      case 'smaller': sized(-1, MARK_MIN, MARK_MAX); break;
+      case 'larger': sized(1, MARK_MIN, MARK_MAX); break;
       case 'bold': ch().toggleBold().run(); break;
       case 'italic': ch().toggleItalic().run(); break;
       case 'underline': ch().toggleUnderline().run(); break;
@@ -305,7 +308,7 @@ export function mountFormatBar(bar, editor, opts = {}) {
     <button type="button" class="fb fb-text" data-act="style" aria-label="Text styles"><span id="fb-style">Body</span>${raw(icons.up({ size: 14 }))}</button>
     <button type="button" class="fb fb-text fb-insert" data-act="insert" aria-label="Insert a table, image, sticker, due date or link">${raw(icons.plus({ size: 16 }))}<span>Insert</span></button>
     ${compact ? '' : html`<button type="button" class="fb fb-text" data-act="font" aria-label="Font">Aa</button>
-    <span class="fb-size" role="group" aria-label="Text size"><button type="button" class="fb sm" data-act="smaller" aria-label="Smaller">−</button><span id="fb-size">18</span><button type="button" class="fb sm" data-act="larger" aria-label="Larger">+</button></span>`}
+    <span class="fb-size" role="group" aria-label="Text size"><button type="button" class="fb sm" data-act="smaller" aria-label="Smaller">−</button><span id="fb-size"></span><button type="button" class="fb sm" data-act="larger" aria-label="Larger">+</button></span>`}
     <span class="fb-sep"></span>
     ${B('bold', 'bold', 'Bold', 'aria-pressed="false"')}${B('italic', 'italic', 'Italic', 'aria-pressed="false"')}${B('underline', 'underline', 'Underline', 'aria-pressed="false"')}
     ${compact ? '' : B('strike', 'strike', 'Strikethrough', 'aria-pressed="false"')}
@@ -506,8 +509,8 @@ export function mountNoteBars(tools, props, editor, opts = {}) {
     ${wide && opts.onRecord ? html`<div class="tg">${T('record', 'mic', 'Record audio', true)}</div>` : ''}`}`;
   const dark = opts.dark?.() || false;
   props.innerHTML = `${html`
-    <button type="button" class="pen-chip" data-act="font" aria-label="Font"><span class="fc-aa">Aa</span><span id="fb-font">Spectral</span>${raw(icons.chevron({ size: 14 }))}</button>
-    <div class="tg fb-size" role="group" aria-label="Text size"><button type="button" class="tool sm" data-act="smaller" aria-label="Smaller text">−</button><span id="fb-size">18</span><button type="button" class="tool sm" data-act="larger" aria-label="Larger text">+</button></div>
+    <button type="button" class="pen-chip" data-act="font" aria-label="Font"><span class="fc-aa">Aa</span><span id="fb-font"></span>${raw(icons.chevron({ size: 14 }))}</button>
+    <div class="tg fb-size" role="group" aria-label="Text size"><button type="button" class="tool sm" data-act="smaller" aria-label="Smaller text">−</button><span id="fb-size"></span><button type="button" class="tool sm" data-act="larger" aria-label="Larger text">+</button></div>
     <div class="tg colours" role="group" aria-label="Text colour"></div>
     <div class="tg">${T('paint', 'brush', 'Copy formatting: tap, then select words to give them the same look (double-tap to keep it on)', true)}${wide ? '' : html`${T('italic', 'italic', 'Italic', true)}${T('underline', 'underline', 'Underline', true)}`}${T('strike', 'strike', 'Strikethrough', true)}${wide ? '' : T('numbers', 'numbers', 'Numbered list', true)}${T('outdent', 'outdent', 'Indent less')}${T('indent', 'indent', 'Indent more')}${T('align', 'align', 'Alignment')}</div>
     ${opts.hideKeyboard ? html`<div class="tg">${T('hidekb', 'keyboardDown', 'Hide keyboard')}</div>` : ''}`}`;

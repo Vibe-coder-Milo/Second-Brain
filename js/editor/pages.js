@@ -138,7 +138,7 @@ export function mountPager(editor, wrap, { mode = 'down', host = null, noteId = 
   nav.className = 'tp-nav';
   nav.innerHTML = '<button type="button" class="btn btn-sm" data-tp="prev">Previous</button><span class="tp-of" aria-live="polite"></span><button type="button" class="btn btn-sm" data-tp="next">Next</button>';
   wrap.after(nav);
-  nav.addEventListener('pointerdown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
+  nav.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse' && e.target.closest('button')) e.preventDefault(); }); // touch: see toolbar.js wireBars
   nav.querySelector('[data-tp=prev]').onclick = () => turn(-1);
   nav.querySelector('[data-tp=next]').onclick = () => turn(1);
 
