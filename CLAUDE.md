@@ -883,6 +883,10 @@ dark mode, left for later):
    (`handlers.leftInset`).
 9. Contour cover title `max` 122 so names stay clear of the rings.
 Screens compared before and after at iPad and phone sizes.
+Also found by the WebKit run: Safari draws borders (`.tp-push`) in whole
+pixels, so fractional page pushes drifted down a long typed note until a
+heading crossed a page's bottom margin; `flow()` now rounds each push up to a
+whole pixel. `t6o` (WebKit), `t6u`.
 
 ## Ideas noted, not requested
 

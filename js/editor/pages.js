@@ -87,10 +87,13 @@ export function flow(items, { H, P, G = 0, first = 0 }) {
       const j = i - 1;
       const hd = j >= 0 && items[j].kind === 'heading' && sheet[j] === s && at[j] > top(s) + 0.5 && items[j].h + it.h + (y - at[j] - items[j].h) <= room;
       if (hd) {
-        const d = top(s + 1) - at[j];
+        const d = Math.ceil(top(s + 1) - at[j]);
         push[j] += d; at[j] += d; sheet[j] = s + 1; shift += d; y += d;
       } else p = top(s + 1) - y;
     }
+    // Whole pixels: Safari draws a border (the push) only in whole pixels, and
+    // fractions left over on every moved block added up down a long note.
+    if (p > 0) p = Math.ceil(p - 0.01);
     forced = -1;
     push[i] = p;
     shift += p;
