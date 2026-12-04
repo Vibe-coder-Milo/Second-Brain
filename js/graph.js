@@ -442,10 +442,13 @@ export function createMap(el, handlers = {}) {
     const top = 124;
     const bottom = 72;
     const side = 24;
+    // Room on the left for a panel over the map (the Connections key on wide
+    // screens), so no region sits under it.
+    const left = side + Math.max(0, handlers.leftInset?.() || 0);
     const bw = bb.x[1] - bb.x[0] + 60;
     const bh = bb.y[1] - bb.y[0] + 90; // room for region labels above the rings
-    const k = Math.max(0.2, Math.min((w - 2 * side) / bw, (h - top - bottom) / bh, only ? 3 : 2.4));
-    const cx = (bb.x[0] + bb.x[1]) / 2;
+    const k = Math.max(0.2, Math.min((w - left - side) / bw, (h - top - bottom) / bh, only ? 3 : 2.4));
+    const cx = (bb.x[0] + bb.x[1]) / 2 - (left - side) / 2 / k;
     const cy = (bb.y[0] + bb.y[1]) / 2 - 20;
     const dy = (top + (h - top - bottom) / 2 - h / 2) / k;
     g.zoom(k, ms);

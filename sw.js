@@ -2,7 +2,7 @@
 // your notes live in encrypted on-device storage, not in this cache.
 // Bump VERSION whenever app files change.
 
-const VERSION = 'sb-v30';
+const VERSION = 'sb-v30.1';
 // The big libraries and AI models keep their own caches across app updates
 // (downloading them again each time would be slow). When a file in
 // vendor/tesseract, vendor/pdfjs, pdf-lib, vendor/models, vendor/ort or the

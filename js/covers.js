@@ -43,7 +43,7 @@ export const COVERS = [
   { id: 'retro', name: 'Seventies', group: 'bold', t: { x: 198, y: 50, font: 'sans', weight: 700, size: 22, fill: '#5A2E1E', anchor: 'end', max: 150, g: 'down' } },
   { id: 'planes', name: 'Paper planes', group: 'bold', t: { x: 26, y: 264, font: 'sans', weight: 700, size: 22, fill: '#21436E', max: 170, g: 'up' } },
   { id: 'citrus', name: 'Citrus', group: 'bold', t: { x: 111, y: 236, font: 'sans', weight: 700, size: 18, fill: '#D2691E', anchor: 'middle', max: 128, g: 'mid', b: [213, 247] } },
-  { id: 'contour', name: 'Contour', group: 'night', t: { x: 28, y: 70, font: 'serif', italic: true, size: 26, fill: '#F1F4F2', max: 160, g: 'down' } },
+  { id: 'contour', name: 'Contour', group: 'night', t: { x: 28, y: 70, font: 'serif', italic: true, size: 26, fill: '#F1F4F2', max: 122, g: 'down' } }, // max: clear of the rings top right
   { id: 'night', name: 'Night chart', group: 'night', t: { x: 28, y: 262, font: 'serif', size: 26, fill: '#E4ECE9', max: 118, g: 'up' } },
   { id: 'aurora', name: 'Aurora', group: 'night', t: { x: 26, y: 262, font: 'serif', size: 25, fill: '#E8F2EE', max: 165, g: 'up' } },
   { id: 'orbit', name: 'Orbit', group: 'night', t: { x: 26, y: 50, font: 'sans', weight: 700, size: 22, fill: '#F2F0E8', max: 165, g: 'down' } },

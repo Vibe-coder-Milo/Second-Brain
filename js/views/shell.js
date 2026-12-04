@@ -42,7 +42,8 @@ export function refreshChrome(route) {
   for (const n of notes) if (!n.inbox && n.region) counts.set(n.region, (counts.get(n.region) || 0) + 1);
   const sealed = sealedState();
   const sync = syncSummary();
-  const badge = inboxCount ? html`<span class="badge">${inboxCount}</span>` : '';
+  // Plain like the other counts in the menu (the bottom tab bar keeps its dot).
+  const badge = inboxCount ? html`<span class="count">${inboxCount}</span>` : '';
   const mc = menuCounts();
   // Tasks to do in each region, in the order of the regions (then the rest).
   const taskRegions = [...state.config.regions.map((r) => ({ id: r.id, name: r.name, dot: regionColors(r).dot })), { id: '', name: 'No region', dot: regionColors(null).dot }]

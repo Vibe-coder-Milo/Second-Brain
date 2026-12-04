@@ -73,6 +73,7 @@ python3 t5r.py phone         # one test directly (needs the server: python3 serv
 | t6d | Highlights: words under neat and sloppy highlights (PDF, handwriting, typed), colours, remove a slip, lasso "Add to highlights" |
 | t6s | Labels all one width; text size steps of 1; the brush copies formatting (once, or kept on) in typed notes, Today, from one handwritten text box to another and on whiteboards; one tap picks from the / menu even when it redraws under the finger; Title/Heading/Subheading size and colour from Settings (new notes, dark mode, PDF); settings changed on two devices merge per setting |
 | t6t | Whole-app review fixes (sealed notebook moves, auto-links not marking edits, sealed bin purge, no reading place or Markdown export for sealed notes, offline AI file), longer passphrases, recovery code (Settings, unlock screen, new device), sync notices on Today, one-tap toolbar and menu buttons with touch |
+| t6u | Layout from the UI review: one left edge for every screen, typed-note toolbars lined up with the text (and fading when they scroll), note name above Title lines, checklists in line with bullets, side menu names in one line, the token date box rounded |
 
 Helpers: `dbg.py` (`run(steps, vp, mob)` creates a vault and runs steps; `SB_BASE` points it at another copy of the app),
 `mockgh.py` (in-memory GitHub Git Data API), `calib.py`, `hershey_ink.py`

@@ -174,7 +174,7 @@ img { max-width: 100%; display: block; }
 .field > label, .label { font-size: 14px; font-weight: 600; }
 .hint { font-size: 13px; color: var(--muted); margin: 0; }
 .error { font-size: 14px; color: var(--danger); margin: 0; }
-input[type='text'], input[type='password'], input[type='search'], input[type='url'], input:not([type]), textarea, select {
+input[type='text'], input[type='password'], input[type='search'], input[type='url'], input:not([type]), .field input[type='date'], textarea, select {
   width: 100%; min-height: 48px; padding: 12px 14px; border-radius: 12px;
   border: 1px solid var(--field); background: var(--surface); color: var(--ink);
   font-size: 16px; outline: none;
@@ -228,6 +228,9 @@ select { appearance: none; -webkit-appearance: none; padding-right: 36px; backgr
 }
 .side-link[aria-current='page'] { background: var(--bg); font-weight: 700; }
 .side-link .grow { flex: 1; }
+/* Every menu icon in the same 22 px slot, so all the names start in one line
+   (Highlights and Recently deleted sat a few pixels left). */
+.side-link > svg:first-child { flex: 0 0 22px; }
 .side-section h2 { margin: 0 10px 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .side-region { min-height: 38px; }
 .side-region .count, .side-nav .count { font-size: 13px; color: var(--muted); font-weight: 400; }
@@ -239,7 +242,9 @@ select { appearance: none; -webkit-appearance: none; padding-right: 36px; backgr
 .sync-line { margin: 0 4px; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); background: none; border: 0; padding: 4px 0; cursor: pointer; text-align: left; }
 
 /* ---------- Page scaffolding ---------- */
-.page { max-width: 720px; margin: 0 auto; padding: var(--top-pad) 16px 32px; display: flex; flex-direction: column; gap: 18px; }
+/* One page width for every screen (3 Dec 2026: Today 720, Tasks 880 and
+   Notebooks 1100 made the title jump sideways between screens). */
+.page { max-width: 880px; margin: 0 auto; padding: var(--top-pad) 16px 32px; display: flex; flex-direction: column; gap: 18px; }
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
 .page-title { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 34px; line-height: 1.15; }
 .page-sub { margin: 2px 0 0; font-size: 14px; color: var(--muted); }

@@ -403,7 +403,6 @@ body.inking { overscroll-behavior: none; }
 .paper-pick h3 { margin: 0; font-size: 14px; }
 
 /* ---------- Notebooks: shelf ---------- */
-.shelf-page { max-width: 1100px; }
 .shelf { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 26px 20px; }
 @media (min-width: 700px) { .shelf { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 32px 24px; } }
 .nb-card { display: flex; flex-direction: column; gap: 6px; text-decoration: none; color: var(--ink); border: 0; background: none; padding: 0; cursor: pointer; text-align: left; width: 100%; font: inherit; }
@@ -527,7 +526,8 @@ body.inking { overscroll-behavior: none; }
 .task-empty { padding: 8px 0; }
 .quick-task { display: flex; gap: 8px; align-items: center; }
 .quick-task input { min-height: 44px; }
-.quick-task.big input { min-height: 48px; font-family: var(--serif); font-size: 17px; }
+.quick-task .btn { min-height: 44px; flex-shrink: 0; } /* as tall as the box beside it */
+.quick-task.big input { min-height: 48px; }
 .quick-task.big .btn { min-height: 48px; flex-shrink: 0; }
 .quick-task.big .btn span { white-space: nowrap; }
 @media (max-width: 520px) { .quick-task.big #tk-due span { display: none; } }
@@ -545,7 +545,6 @@ body.inking { overscroll-behavior: none; }
 @media (max-width: 380px) { .cap-kinds .btn { flex-direction: column; min-height: 58px; gap: 2px; font-size: 13px; } }
 
 /* ---------- Tasks ---------- */
-.tasks-page { max-width: 880px; }
 .task-group { display: flex; flex-direction: column; }
 .tg-h { margin: 6px 0 2px; font-size: 14px; font-weight: 700; }
 .tg-h.late { color: var(--late); }
@@ -1314,3 +1313,29 @@ td.tv-tags, td.tv-select { min-width: 150px; }
 .notice > span { flex: 1 1 220px; }
 .notice.warn { border-color: color-mix(in srgb, var(--warn, #C0802F) 55%, var(--line)); }
 .notice.warn > svg { color: var(--warn, #C0802F); flex: none; }
+
+/* ---------- Layout polish (3 Dec 2026) ---------- */
+/* Typed notes: the top bar and both toolbar rows line up with the text. The
+   rows used to be centred at their own widths (so neither matched the other
+   or the text) and the second one was cut off at the right. */
+.note-top { margin: 0; }
+.note-top .back { margin-left: -8px; }
+.note-bars { align-items: stretch; margin: 2px 0 6px; }
+.note-bars .ink-tools, .note-bars .ink-props { align-self: stretch; max-width: none; min-width: 0; margin: 0; }
+.note-bars .ink-tools { justify-content: space-between; }
+@media (max-width: 699px) { .note-bars { margin: 2px 0 6px; } }
+/* A toolbar row that scrolls fades at the end with more to see. */
+.ink-tools.fade-r, .ink-props.fade-r { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); }
+.ink-tools.fade-l, .ink-props.fade-l { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent); }
+.ink-tools.fade-l.fade-r, .ink-props.fade-l.fade-r { -webkit-mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); }
+/* The note's name is clearly bigger than a Title line inside the note (they
+   were 30 and 32 px, so easy to mix up). */
+.note-page .note-title, .note-page .title-input.note-title { font-size: 40px; line-height: 1.15; }
+.note-page #n-head { margin-bottom: 10px; }
+@media (max-width: 699px) { .note-page .note-title, .note-page .title-input.note-title { font-size: 36px; } }
+/* Checklist words start where bulleted-list words do (1.5 em in). */
+.rich ul[data-type='taskList'] { padding-left: 0; }
+.rich ul[data-type='taskList'] > li { gap: 0; }
+.rich ul[data-type='taskList'] > li > label { width: max(1.5em, 24px); }
+/* Small controls in a screen's header share one height and shape. */
+.head-actions .region-select { min-height: 36px; border-radius: 10px; font-size: 14px; }

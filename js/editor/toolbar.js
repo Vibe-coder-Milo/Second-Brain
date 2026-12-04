@@ -286,16 +286,29 @@ function wireBars(bars, editor, opts, kind) {
     bar.addEventListener('click', onClick);
     tooltips(bar);
   }
+  // A row too long for the screen scrolls sideways; it fades at the end that
+  // has more, so the cut-off buttons don't look broken (notes.css .fade-l/-r).
+  const fades = () => {
+    for (const bar of bars) {
+      const more = bar.scrollWidth - bar.clientWidth;
+      bar.classList.toggle('fade-l', more > 2 && bar.scrollLeft > 2);
+      bar.classList.toggle('fade-r', more > 2 && bar.scrollLeft < more - 2);
+    }
+  };
+  const ro = new ResizeObserver(fades);
+  for (const bar of bars) { ro.observe(bar); bar.addEventListener('scroll', fades, { passive: true }); }
   editor.on('selectionUpdate', refresh);
   editor.on('transaction', refresh);
   refresh();
   return {
     refresh,
+    fades,
     destroy() {
       painter.destroy();
+      ro.disconnect();
       editor.off('selectionUpdate', refresh);
       editor.off('transaction', refresh);
-      for (const bar of bars) { bar.removeEventListener('pointerdown', onDown); bar.removeEventListener('click', onClick); bar.innerHTML = ''; }
+      for (const bar of bars) { bar.removeEventListener('pointerdown', onDown); bar.removeEventListener('click', onClick); bar.removeEventListener('scroll', fades); bar.classList.remove('fade-l', 'fade-r'); bar.innerHTML = ''; }
     },
   };
 }
@@ -526,6 +539,7 @@ export function mountNoteBars(tools, props, editor, opts = {}) {
     if (shown.length && want.every((c) => shown.includes(c))) return;
     box.innerHTML = `${html`<button type="button" class="ink-swatch" data-tcol="" style="--c:var(--ink)" aria-label="Default colour"></button>${want.map((c) => html`<button type="button" class="ink-swatch" data-tcol="${c}" style="--c:${dark ? opts.tone(c) : c}" aria-label="${colourName(c)}"></button>`)}<button type="button" class="ink-swatch more" data-act="colour" aria-label="More colours and highlight"></button>`}`;
     api?.refresh();
+    api?.fades();
   };
   api = wireBars([tools, props], editor, opts, {
     styles: STYLES,

@@ -88,7 +88,7 @@ through a private GitHub repo. Everything is encrypted on the device.
   - models: transformers and onnxruntime (`ort/`) with the model files;
   - OCR: tesseract.
 - **Service worker** (`sw.js`):
-  - Bump `VERSION` (`sb-vN`; currently `sb-v30`; `appupdate.newerFirst` sorts 29.10 after 29.9; small follow-ups can be `.1`, `.2` as the owner asked) on every release.
+  - Bump `VERSION` (`sb-vN`; currently `sb-v30.1`; `appupdate.newerFirst` sorts 29.10 after 29.9; small follow-ups can be `.1`, `.2` as the owner asked) on every release.
   - Add every new JS/CSS file to `SHELL`, or it won't work offline.
   - The app shows an update bar (`js/appupdate.js`).
 - **Views:** `js/views/*.js` export `mount(main, params, ctx)`, returning
@@ -863,6 +863,26 @@ Still open: settings merge per group; crafted Claude reply and sealed
 suggested links; replay of older records by someone with the token;
 rename/move/seal code repeated in inknote.js and board.js (`moveBlocked`
 shared now).
+
+### 4 Dec 2026 (`sb-v30.1`: UI review, items 1 to 9)
+
+The owner asked for a UI review and then fixes 1 to 9 (10, label outlines in
+dark mode, left for later):
+1. One page width (`.page` max 880 px) for every list screen; `.shelf-page`
+   and `.tasks-page` overrides removed (titles jumped sideways).
+2. Typed notes: top bar and both toolbar rows line up with the text
+   (`.note-bars` stretch, `.note-top` margin 0); rows that scroll fade at the
+   end with more (`wireBars` `fades()`, `.fade-l/.fade-r`).
+3. `.field input[type=date]` styled like other boxes.
+4. Note name 40 px (34 on phones), clearly above an in-note Title line.
+5. Today's Add is primary like Tasks'; Tasks' input in the UI sans;
+   `.quick-task .btn` as tall as its box; header selects as tall as buttons.
+6. Side menu icons in a 22 px slot; Inbox count plain like the others.
+7. Checklist words start 1.5 em in, like bullets.
+8. Map: `fitView` leaves room for the Connections key on wide screens
+   (`handlers.leftInset`).
+9. Contour cover title `max` 122 so names stay clear of the rings.
+Screens compared before and after at iPad and phone sizes.
 
 ## Ideas noted, not requested
 

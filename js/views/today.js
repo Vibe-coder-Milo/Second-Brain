@@ -120,7 +120,7 @@ export function mount(el, params, ctx) {
       <section class="today-sec" aria-labelledby="t-due-h">
         <div class="sec-head"><h2 class="section-title" id="t-due-h">${isToday ? 'Due today' : `Due ${longDay(day)}`}</h2><a class="sec-link" href="#/tasks">All tasks</a></div>
         <ul class="task-list" id="t-tasks"></ul>
-        <form class="quick-task" id="t-add" novalidate><label class="sr-only" for="t-add-in">New task</label><input id="t-add-in" type="text" placeholder="${isToday ? 'Add a task for today' : `Add a task for ${longDay(day)}`}" autocomplete="off" enterkeyhint="done"><button type="submit" class="btn btn-sm">Add</button></form>
+        <form class="quick-task" id="t-add" novalidate><label class="sr-only" for="t-add-in">New task</label><input id="t-add-in" type="text" placeholder="${isToday ? 'Add a task for today' : `Add a task for ${longDay(day)}`}" autocomplete="off" enterkeyhint="done"><button type="submit" class="btn btn-primary btn-sm">Add</button></form>
       </section>
       <section class="today-sec" aria-labelledby="t-note-h">
         <div class="sec-head"><h2 class="section-title" id="t-note-h">${isToday ? 'Today’s note' : 'That day’s note'}</h2><span id="t-note-link"></span></div>

@@ -89,6 +89,8 @@ function mountMap(main, params, ctx) {
   const view = $('#mapview', main);
   let currentNote = null;
   const map = createMap($('#map-canvas', main), {
+    // On wide screens the Connections key sits over the map's lower left.
+    leftInset: () => { const lg = $('#map-legend', main); return lg && isWide() && lg.offsetWidth ? lg.offsetWidth + 16 : 0; },
     selectedId: params.note || null,
     shown: loadShown(),
     onOpenNote: (id) => {
