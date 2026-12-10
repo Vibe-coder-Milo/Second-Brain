@@ -4,11 +4,11 @@
 // Each sync is one commit, so the repo history doubles as version history.
 
 import { meta, records, files } from './db.js';
-import { state, emit, applyRemoteRecord, forgetNote, decryptEnv, saveNote, saveNotebook, CONFIG_ID, replaceConfig, remoteKeyring as takeRemoteKeyring, forgetPageCache, decodePageBytes, encodePageBytes } from './vault.js';
+import { state, emit, applyRemoteRecord, forgetNote, decryptEnv, saveNote, saveNotebook, CONFIG_ID, replaceConfig, remoteKeyring as takeRemoteKeyring, saveConflictCopy, keepRemoved, forgetPageCache, decodePageBytes, encodePageBytes } from './vault.js';
 import * as C from './crypto.js';
-import { textToB64, b64ToText, bytesToB64, b64ToBytes, debounce, uid } from './util.js';
+import { textToB64, b64ToText, bytesToB64, b64ToBytes, debounce, toast } from './util.js';
 // (bytesToB64 / b64ToBytes carry encrypted file payloads.)
-import { normNote, normNotebook, displayTitle, hasPages, mergeConfig } from './model.js';
+import { normNotebook, hasPages, mergeConfig } from './model.js';
 
 const apiBase = () => 'https://api.github.com';
 
@@ -52,7 +52,7 @@ export class GitHub {
   repoInfo() { return this.req('GET', ''); }
   getRef() { return this.req('GET', `/git/ref/heads/${encodeURIComponent(this.branch)}`); }
   getCommit(sha) { return this.req('GET', `/git/commits/${sha}`); }
-  getTree(sha) { return this.req('GET', `/git/trees/${sha}?recursive=1`); }
+  getTree(sha, recursive = true) { return this.req('GET', `/git/trees/${sha}${recursive ? '?recursive=1' : ''}`); }
   getBlob(sha) { return this.req('GET', `/git/blobs/${sha}`); }
   createBlob(b64) { return this.req('POST', '/git/blobs', { content: b64, encoding: 'base64' }); }
   createTree(base, tree) { return this.req('POST', '/git/trees', base ? { base_tree: base, tree } : { tree }); }
@@ -101,7 +101,24 @@ async function remoteState(gh) {
   const head = ref.object.sha;
   const commit = await gh.getCommit(head);
   const tree = await gh.getTree(commit.tree.sha);
-  return { head, treeSha: commit.tree.sha, entries: (tree.tree || []).filter((t) => t.type === 'blob') };
+  if (!tree.truncated) return { head, treeSha: commit.tree.sha, entries: (tree.tree || []).filter((t) => t.type === 'blob') };
+  // GitHub lists at most about 100,000 files (7 MB) in one go and says so with
+  // `truncated`. Anything past the cut would look deleted, so ask for each
+  // folder on its own; if even one folder is too big, stop rather than guess.
+  const root = await gh.getTree(commit.tree.sha, false);
+  if (root.truncated) throw tooBig();
+  const entries = (root.tree || []).filter((t) => t.type === 'blob');
+  for (const dir of (root.tree || []).filter((t) => t.type === 'tree' && (t.path === 'notes' || t.path === 'files'))) {
+    const sub = await gh.getTree(dir.sha, false);
+    if (sub.truncated) throw tooBig();
+    for (const t of sub.tree || []) if (t.type === 'blob') entries.push({ ...t, path: `${dir.path}/${t.path}` });
+  }
+  return { head, treeSha: commit.tree.sha, entries };
+}
+function tooBig() {
+  const e = new Error('Your GitHub copy holds more files than GitHub will list at once, so sync has stopped to keep your notes safe. Nothing was changed.');
+  e.code = 'TREE_TOO_BIG';
+  return e;
 }
 
 export async function fetchRemoteKeyring(gh) {
@@ -288,12 +305,20 @@ async function attemptSync(gh) {
   const fileConflicts = [];
   const localGone = [];
   const seen = new Set();
+  let sealedWaiting = 0;
 
   const plan = (kind, list) => {
     for (const r of list) {
       const key = `${kind}:${r.id}`;
       seen.add(key);
       const rs = remote.get(key);
+      // Kept here after another device removed it (vault.keepRemoved): not
+      // uploaded while it's in Recently deleted. Put back, the note is saved
+      // again (and so uploaded); its files go up with it.
+      if (r.localOnly && !rs) {
+        if (kind === 'files' && (state.notes.has(r.owner) || state.notebooks.has(r.owner))) pushes.push({ kind, rec: r });
+        continue;
+      }
       if (r.deleted) {
         if (!rs) localGone.push({ kind, id: r.id });
         else if (!r.remoteSha || rs === r.remoteSha) deletes.push({ kind, id: r.id });
@@ -342,7 +367,9 @@ async function attemptSync(gh) {
       const { k, data } = unpackFile(b64ToBytes((await gh.getBlob(sha)).content));
       const key = state.keys[k];
       const mine = state.keys[rec.k];
-      if (!key || !mine) { pushes.push({ kind: 'files', rec }); continue; }
+      // Sealed page while sealed notes are locked: wait (pushing ours would
+      // throw away the writing done on the other device).
+      if (!key || !mine) { sealedWaiting++; continue; }
       const theirs = await decodePageBytes(await C.decryptBytes(key, rec.id, data));
       const ours = await decodePageBytes(await C.decryptBytes(mine, rec.id, rec.data));
       const merged = mergePageData(ours, theirs);
@@ -370,6 +397,9 @@ async function attemptSync(gh) {
       pushes.push({ kind: 'notes', rec: await records.get(CONFIG_ID) });
       continue;
     }
+    // A sealed note changed on two devices while sealed notes are locked here:
+    // leave it until they're open (keeping ours now would lose the other one).
+    if ((env.k === 's' || rec.env?.k === 's') && !state.keys.s) { sealedWaiting++; continue; }
     const remoteNote = await decryptEnv(rec.id, env).catch(() => null);
     const localNote = state.notes.get(rec.id) || state.notebooks.get(rec.id) || (await decryptEnv(rec.id, rec.env).catch(() => null));
     if (!remoteNote || !localNote) {
@@ -408,20 +438,7 @@ async function attemptSync(gh) {
     } else {
       pushes.push({ kind: 'notes', rec: { ...rec, remoteSha: sha } });
     }
-    const copy = await saveNote({
-      ...normNote({ ...loser }),
-      id: uid('n'),
-      title: `${displayTitle(loser)} (conflict copy)`,
-      titleAuto: false,
-      inbox: true,
-      region: null,
-      suggestedRegion: loser.region,
-      source: 'conflict',
-      files: [],
-      recordings: [],
-      links: [],
-      suggested: [],
-    });
+    const copy = await saveConflictCopy(loser);
     pushes.push({ kind: 'notes', rec: await records.get(copy.id) });
   }
 
@@ -478,7 +495,7 @@ async function attemptSync(gh) {
       const table = p.kind === 'notes' ? records : files;
       const cur = await table.get(p.id);
       if (!cur) continue;
-      await table.put({ ...cur, remoteSha: p.sha, dirty: cur.rev === p.rev ? false : cur.dirty });
+      await table.put({ ...cur, remoteSha: p.sha, dirty: cur.rev === p.rev ? false : cur.dirty, localOnly: false });
     }
     for (const d of deletes) await (d.kind === 'notes' ? records : files).del(d.id);
     if (keyringBlob) {
@@ -487,19 +504,81 @@ async function attemptSync(gh) {
     }
   }
 
-  // ---- Things deleted on other devices.
-  for (const g of localGone) {
-    if (g.kind === 'notes') {
+  // ---- Things deleted on other devices. Deleting on purpose goes through
+  // Recently deleted (which syncs), so a note deleted for good elsewhere is
+  // normally in Recently deleted here too. One that isn't was removed some
+  // other way: it's kept in Recently deleted here for 30 days (unless it's
+  // an empty note), and if more than MASS_REMOVAL go at once nothing is
+  // removed until the owner says so (Today shows the question). Before
+  // 10 Dec 2026 they were all removed at once, so a bug, an old app version
+  // or someone with the token emptying the GitHub copy emptied every device.
+  // Sealed ones wait while sealed notes are locked (it can't tell which).
+  const recById = new Map(localRecs.map((r) => [r.id, r]));
+  const fileById = new Map(localFiles.map((f) => [f.id, f]));
+  const sealedLocked = (r) => !state.keys.s && (r?.env?.k === 's' || r?.k === 's');
+  const goneNotes = localGone.filter((g) => g.kind === 'notes' && !sealedLocked(recById.get(g.id)));
+  const goneFiles = localGone.filter((g) => g.kind === 'files' && !sealedLocked(fileById.get(g.id)));
+  const unexpected = new Set(goneNotes.filter((g) => !state.bin.has(g.id) && (state.notes.has(g.id) || state.notebooks.has(g.id))).map((g) => g.id));
+  if (unexpected.size > MASS_REMOVAL) {
+    await holdRemovals({ notes: goneNotes.map((g) => g.id), files: goneFiles.map((g) => g.id), unexpected: unexpected.size });
+  } else {
+    if (state.sync.removals) await holdRemovals(null);
+    const keepFiles = new Map(); // file id -> the note it belongs to
+    let kept = 0;
+    for (const g of goneNotes) {
+      if (unexpected.has(g.id) && !looksEmpty(state.notes.get(g.id) || state.notebooks.get(g.id))) {
+        const ids = await keepRemoved(g.id);
+        if (ids) { for (const f of ids) keepFiles.set(f, g.id); kept++; continue; }
+      }
       await records.del(g.id);
       forgetNote(g.id);
-    } else {
-      await files.del(g.id);
     }
+    for (const g of goneFiles) {
+      const cur = keepFiles.has(g.id) && await files.get(g.id);
+      if (cur) await files.put({ ...cur, dirty: false, remoteSha: null, localOnly: true, owner: keepFiles.get(g.id) });
+      else await files.del(g.id);
+    }
+    if (kept) toast(`${kept === 1 ? 'A note' : `${kept} notes`} removed on another device ${kept === 1 ? 'is' : 'are'} in Recently deleted here, kept for 30 days.`);
   }
+  setSync({ sealedWaiting });
 
   await meta.set('lastHead', head);
   if (pulls.length || conflicts.length || localGone.length) emit({ type: 'remote' });
   return left ? { left } : true;
+}
+
+// An empty note nobody wrote in (handwritten notes and whiteboards left
+// unwritten are deleted directly, without Recently deleted).
+function looksEmpty(n) {
+  if (!n || n.kind === 'notebook') return false;
+  if ((n.files || []).length || (n.recordings || []).length) return false;
+  if (n.kind === 'ink' || n.kind === 'board') return /^(Notes|Whiteboard), /.test(n.title || '');
+  return !(n.body || '').trim() && (n.titleAuto || !(n.title || '').trim());
+}
+
+// ---- Many removed at once: held until the owner decides ----------------------
+export const MASS_REMOVAL = 20;
+async function holdRemovals(v) {
+  await meta.set('removalsHeld', v || null);
+  setSync({ removals: v || null });
+}
+// "Keep them": they go back to GitHub at the next sync.
+export async function keepRemovals() {
+  const h = state.sync.removals;
+  if (!h) return;
+  for (const id of h.notes) { const r = await records.get(id); if (r) await records.put({ ...r, dirty: true, remoteSha: null }); }
+  for (const id of h.files) { const f = await files.get(id); if (f) await files.put({ ...f, dirty: true, remoteSha: null }); }
+  await holdRemovals(null);
+  await syncNow();
+}
+// "Remove them here too": as the other devices did.
+export async function applyRemovals() {
+  const h = state.sync.removals;
+  if (!h) return;
+  for (const id of h.notes) { await records.del(id); forgetNote(id); }
+  for (const id of h.files) await files.del(id);
+  await holdRemovals(null);
+  emit({ type: 'remote' });
 }
 
 const CONTENT_KEYS = ['body', 'doc', 'font', 'kind', 'notebook', 'section', 'parent', 'daily', 'type', 'region', 'inbox', 'sealed', 'tags', 'links', 'url', 'chat', 'suggestedRegion', 'dismissed', 'props'];
@@ -591,11 +670,15 @@ function fileType(fileId) {
 // ---- Scheduling ----------------------------------------------------------
 
 const soon = debounce(() => { pendingLocal = false; syncNow({ quiet: true }).catch(() => {}); }, 4000);
+// While the app is hidden (just put away), a change goes at once: iPadOS soon
+// pauses a hidden app. The open note saves itself as the app is hidden, after
+// the check below on hiding, so those last words come through here.
+const atOnce = debounce(() => { pendingLocal = false; syncNow({ quiet: true }).catch(() => {}); }, 150);
 let pendingLocal = false; // a change is waiting for the 4-second pause
 export function scheduleSync() {
   if (!isConfigured()) return;
   pendingLocal = true;
-  soon();
+  if (document.visibilityState === 'hidden') { soon.cancel(); atOnce(); } else soon();
 }
 
 let timer = null;
@@ -613,6 +696,7 @@ export function startAutoSync() {
     else if (pendingLocal) { soon.cancel(); pendingLocal = false; syncNow({ quiet: true }).catch(() => {}); }
   });
   meta.get('lastSyncAt').then((t) => { if (t) setSync({ lastSyncAt: t }); });
+  meta.get('removalsHeld').then((v) => { if (v) setSync({ removals: v }); });
   if (isConfigured()) {
     setSync({ state: 'idle' });
     syncNow({ quiet: true }).catch(() => {});
@@ -673,6 +757,12 @@ export function tokenExpiresAt() {
 export function syncNotices(now = Date.now()) {
   const out = [];
   if (!state.device?.sync?.token) return out;
+  const held = state.sync.removals;
+  if (held) {
+    const k = held.unexpected || held.notes.length;
+    out.push({ kind: 'removals', text: `Your GitHub copy no longer has ${k} notes that are on this device, so nothing has been removed here. Keep them (they go back to GitHub), or remove them here too.`, act: 'removals' });
+  }
+  if (state.sync.sealedWaiting) out.push({ kind: 'sealed', text: 'A sealed note was changed on this device and another one. Open sealed notes so both versions can be kept.', act: 'sealed' });
   const exp = tokenExpiresAt();
   if (exp) {
     const day0 = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };

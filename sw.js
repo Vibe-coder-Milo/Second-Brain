@@ -1,8 +1,17 @@
 // Offline support. The app shell is cached so it opens without a connection;
 // your notes live in encrypted on-device storage, not in this cache.
 // Bump VERSION whenever app files change.
+//
+// Updates (since sb-v30.2): a new version downloads all its files fresh and
+// then waits. It takes over only when the app says so (Update now, or at once
+// while the app is locked), and the page reloads straight after, so an open
+// app never runs old and new files side by side. Before, it took over at once
+// and deleted the old files while the old app was still open (screens opened
+// after "Later" loaded new code next to old), files could come from the
+// browser's 10-minute copy, and background refreshes mixed newer files into
+// the running version's cache.
 
-const VERSION = 'sb-v30.1';
+const VERSION = 'sb-v30.2';
 // The big libraries and AI models keep their own caches across app updates
 // (downloading them again each time would be slow). When a file in
 // vendor/tesseract, vendor/pdfjs, pdf-lib, vendor/models, vendor/ort or the
@@ -139,6 +148,8 @@ const SHELL = [
   './js/views/tableview.js',
   './js/views/tasks.js',
   './js/views/today.js',
+  './js/views/notices.js',
+  './js/editguard.js',
   './vendor/editor.bundle.js',
   './vendor/fflate.min.js',
   './vendor/force-graph.min.js',
@@ -147,8 +158,22 @@ const SHELL = [
   './vendor/purify.es.mjs',
 ];
 
+// Versions before 30.2 only offered "Update now" once a new version had
+// already taken over, so when one of them is running the new one takes over
+// at once, the old way (just this once: their caches go when it does).
+const beforeWaiting = (k) => { const m = /^sb-v(\d+)(?:\.(\d+))?$/.exec(k); return !!m && (Number(m[1]) < 30 || (Number(m[1]) === 30 && Number(m[2] || 0) < 2)); };
+
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // `reload`: from the server, never the browser's short-term copy.
+  e.waitUntil(caches.open(VERSION)
+    .then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' }))))
+    .then(() => caches.keys())
+    .then((keys) => { if (keys.some(beforeWaiting)) self.skipWaiting(); }));
+});
+
+self.addEventListener('message', (e) => {
+  if (e.data?.type === 'activate') self.skipWaiting(); // the app says: switch now
+  if (e.data?.type === 'version') e.ports[0]?.postMessage(VERSION);
 });
 
 self.addEventListener('activate', (e) => {
@@ -181,14 +206,14 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
-  // Everything else: serve from cache, refresh in the background.
+  // Everything else: this version's own copy. Anything not in it yet (a file
+  // missing from SHELL) is fetched once and kept.
   e.respondWith(caches.open(VERSION).then(async (c) => {
     const key = req.mode === 'navigate' ? './index.html' : req;
     const hit = await c.match(key, { ignoreSearch: req.mode === 'navigate' });
-    const refresh = fetch(req).then((res) => {
-      if (res.ok && res.type === 'basic') c.put(key, res.clone());
-      return res;
-    }).catch(() => hit);
-    return hit || refresh;
+    if (hit) return hit;
+    const res = await fetch(req);
+    if (res.ok && res.type === 'basic') c.put(key, res.clone());
+    return res;
   }));
 });

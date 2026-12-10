@@ -1146,7 +1146,7 @@ td.tv-tags, td.tv-select { min-width: 150px; }
   body.focus #toast, body.focus.nb-open #toast { left: 50%; }
   body.focus .fmtbar:not(.phone) { left: 16px; max-width: calc(100vw - 32px); }
   /* More room to write: typed notes get a wider column. */
-  body.focus .note-page { max-width: 880px; }
+  body.focus .note-page { max-width: 1040px; } /* wider than other pages (880) once the side panel is hidden; 30.1 made them equal */
 }
 @media (min-width: 1180px) {
   body.focus .outline-panel:not([hidden]) { left: 0; }

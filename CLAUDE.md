@@ -88,9 +88,16 @@ through a private GitHub repo. Everything is encrypted on the device.
   - models: transformers and onnxruntime (`ort/`) with the model files;
   - OCR: tesseract.
 - **Service worker** (`sw.js`):
-  - Bump `VERSION` (`sb-vN`; currently `sb-v30.1`; `appupdate.newerFirst` sorts 29.10 after 29.9; small follow-ups can be `.1`, `.2` as the owner asked) on every release.
+  - Bump `VERSION` (`sb-vN`; currently `sb-v30.2`; `appupdate.newerFirst` sorts 29.10 after 29.9; small follow-ups can be `.1`, `.2` as the owner asked) on every release.
   - Add every new JS/CSS file to `SHELL`, or it won't work offline.
-  - The app shows an update bar (`js/appupdate.js`).
+  - The app shows an update bar (`js/appupdate.js`). Since `sb-v30.2` a new
+    version installs fresh (`cache: 'reload'`), then WAITS: Update now (or the
+    lock screen) posts `{type:'activate'}` and the page reloads on
+    `controllerchange`. No background refresh into the version cache. Devices
+    on 30.1 or older take over the old way once (`beforeWaiting`). Chromium
+    sometimes leaves the new version waiting however often it's asked; a page
+    load lets it take over, so after 8 s `stuck()` reloads (twice per session
+    at most; at the lock screen only with nothing typed). `t6w`.
 - **Views:** `js/views/*.js` export `mount(main, params, ctx)`, returning
   `{ update(params), onEvent(evt), destroy() }`. Hash routes are in `js/app.js`:
   `#/today`, `#/map`, `#/inbox`, `#/notes`, `#/note/:id`, `#/notebooks`,
@@ -328,7 +335,23 @@ through a private GitHub repo. Everything is encrypted on the device.
     hidden with a change still waiting (`pendingLocal`; iPadOS pauses hidden
     apps), on becoming visible, and every 3 min while visible.
   - Conflicts: typed notes keep the newer version plus a "conflict copy" in
-    the inbox. Ink pages merge strokes; notebooks merge.
+    the inbox (`vault.saveConflictCopy`). Ink pages merge strokes; notebooks
+    merge. A sealed conflict waits while sealed notes are locked
+    (`sealedWaiting`, notice "Open sealed notes").
+  - **An open editor never saves over a change from elsewhere** (`editguard.js`,
+    used by `note.js` and `today.js`): it remembers the version it matches;
+    nothing typed since → show the new version (`bringIn`); typed → keep
+    ours and save theirs as a conflict copy. `t6v`.
+  - **Removals** (`localGone` in `attemptSync`): a note gone from GitHub that
+    wasn't in this device's bin is kept in Recently deleted here
+    (`vault.keepRemoved`: record and its files `localOnly`, not uploaded;
+    Put back uploads them) unless `looksEmpty`; more than `MASS_REMOVAL` (20)
+    at once are held (`removalsHeld` in meta, notice with Keep them / Remove
+    here too, `keepRemovals`/`applyRemovals`). A cut-short tree
+    (`truncated`) is read folder by folder, else sync stops (`TREE_TOO_BIG`).
+    Sealed ones wait while locked. `t6v`.
+  - While the app is hidden, `scheduleSync` syncs at once; the note,
+    handwritten page and whiteboard screens save on `visibilitychange` hidden.
 - **Organiser:** classifies by exemplar phrases (0.6 × best + 0.4 × second).
   The thresholds come from measurements. Re-measure if you change them.
 - **iOS Safari:**
@@ -887,6 +910,32 @@ Also found by the WebKit run: Safari draws borders (`.tp-push`) in whole
 pixels, so fractional page pushes drifted down a long typed note until a
 heading crossed a page's bottom margin; `flow()` now rounds each push up to a
 whole pixel. `t6o` (WebKit), `t6u`.
+
+### 10 Dec 2026 (`sb-v30.2`: independent review, items 1 to 5 and 8)
+
+The owner asked for an independent expert review, then said "Okay" to fixing
+1 to 5 and 8 (all about not losing notes). Item 1 was reproduced first: the
+iPad typing in a note saved over a line the computer had synced meanwhile.
+1. Open editor never saves over another device's change (`editguard.js`).
+2. Removals from the GitHub copy go to Recently deleted, 21+ wait for the
+   owner (`keepRemoved`, `removalsHeld`, `views/notices.js`).
+3. Cut-short GitHub tree read per folder (`mockgh.truncate_after`).
+4. Sealed conflicts wait while sealed notes are locked.
+5. Updates wait and never mix versions (`sw.js`, `appupdate.js`).
+8. Save on hide, sync at once while hidden.
+Also: a conflict copy of a daily note is no longer a second daily note;
+hiding the side panel while writing gives the text more room again
+(`body.focus .note-page` 1040 px; 30.1's one page width had made it 880 like
+everything else, and `t5n ipad` had failed since); the switch to a waiting
+version is asked again every 2 s and, if still waiting after 8 s, the page
+reloads, which lets it take over (`appupdate.switchNow`/`stuck`; Chromium left
+it waiting in about 1 t6w run in 4). The Safari-engine set wasn't run this
+time: this session's network blocked Playwright's WebKit download.
+Tests `t6v` (two devices), `t6w` (updates on a copy of the app, port 8767).
+Still open from the review (owner not yet asked): 6 sync reads every file
+into memory each time (`files.all()`), 7 backup builds one giant string,
+9 the GitHub copy only grows (measure first), 10 no automatic test runs,
+11 very large files, 12 a safety checklist on Today.
 
 ## Ideas noted, not requested
 

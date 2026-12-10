@@ -14,6 +14,7 @@ import { openSheet, popover, confirmSheet, menuSheet, notePicker, regionPicker, 
 import { icons } from '../icons.js';
 import { focusButtonHtml, toggleFocus, enterNote, leaveNote } from '../focus.js';
 import { imagesIn, isTypingTarget } from '../clipimages.js';
+import { editGuard, showDoc } from '../editguard.js';
 import { linkedWith, mentions, related, subNotes } from '../connections.js';
 import { miniMapHtml } from '../minimap.js';
 import { notebookPicker } from './notebooks.js';
@@ -65,6 +66,8 @@ function mountTyped(el, params, ctx) {
   let suggest = null;
   let rich = null;
   let dirty = false;
+  // Which version of the note the editor matches (see editguard.js).
+  const guard = editGuard();
   let saveState = '';
   let vvHandler = null;
   let focusWhenReady = false;
@@ -478,6 +481,7 @@ function mountTyped(el, params, ctx) {
       pickDate: (cur, cb) => datePicker(host, cur).then((d) => cb(d === undefined ? undefined : d)),
       images: { sealed: () => !!note()?.sealed },
     });
+    guard.mark(n, editor.getJSON());
     // The default text from when this note was made; a note with its own font keeps it.
     applyTextDefaults(textFor(n, state.config), host);
     if (n.font) host.style.setProperty('--note-font', R.fontCss(n.font)); else host.style.removeProperty('--note-font');
@@ -563,7 +567,11 @@ function mountTyped(el, params, ctx) {
     settleTimers = [80, 350, 900].map((ms) => setTimeout(() => { if (!editing) applyPlace(); }, ms));
   };
   const onHide = () => {
-    if (document.visibilityState === 'hidden') { if (Date.now() >= quietUntil) savePlace({ force: true }); quietUntil = Infinity; } else settle();
+    if (document.visibilityState === 'hidden') {
+      flush(); // words typed in the last moment: save now, so they sync as the app goes
+      if (Date.now() >= quietUntil) savePlace({ force: true });
+      quietUntil = Infinity;
+    } else settle();
   };
   const onWinResize = () => settle();
   // You touched or scrolled yourself: from here on, where you go is the place.
@@ -870,6 +878,7 @@ function mountTyped(el, params, ctx) {
       if (!title && !docPlainText(doc).trim() && !next.files.length) { setSave(''); return; }
       try {
         const saved = await V.saveNote(next);
+        guard.mark(saved, doc);
         id = saved.id;
         draft = null;
         ctx.navigate(`#/note/${saved.id}`, { replace: true, silent: true });
@@ -879,11 +888,40 @@ function mountTyped(el, params, ctx) {
     }
     const cur = state.notes.get(id);
     if (!cur) return;
-    if (cur.body === body && cur.title === title && JSON.stringify(cur.doc) === JSON.stringify(doc)) { setSave('Saved on this device'); return; }
+    // The note changed elsewhere (another device's sync) since the editor last
+    // matched it. Nothing new typed here: show that version. Typed here: keep
+    // these words, and the other version as a conflict copy in the inbox.
+    if (guard.theirs(cur)) {
+      if (!guard.mine(doc)) {
+        bringIn(cur);
+        // A new title typed here still counts.
+        if (title !== cur.title && document.activeElement === $('#n-title', el)) {
+          try { guard.mark(await V.saveNote({ ...cur, title, titleAuto: !title }), editor.getJSON()); } catch (e) { setSave(e.message); }
+        }
+        return;
+      }
+      guard.mark(cur, doc); // at once, so a second save meanwhile doesn't make another copy
+      try {
+        await V.saveConflictCopy(cur);
+        toast('This note was also changed on another device. That version is in your inbox as a conflict copy.');
+      } catch (e) { setSave(e.message); return; }
+    }
+    if (cur.body === body && cur.title === title && JSON.stringify(cur.doc) === JSON.stringify(doc)) { guard.mark(cur, doc); setSave('Saved on this device'); return; }
     try {
-      await V.saveNote({ ...cur, doc, body, title, titleAuto: !title });
+      const saved = await V.saveNote({ ...cur, doc, body, title, titleAuto: !title });
+      guard.mark(saved, doc);
       setSave('Saved on this device');
     } catch (e) { setSave(e.message); }
+  }
+
+  // Show the stored version of the note in the editor (it changed elsewhere and
+  // nothing new was typed here).
+  function bringIn(n) {
+    if (!editor || !rich) return;
+    showDoc(editor, rich.noteDoc(n));
+    guard.mark(n, editor.getJSON());
+    const t = $('#n-title', el);
+    if (t && document.activeElement !== t && !n.titleAuto && t.value !== n.title) t.value = n.title;
   }
 
   function setSave(t) {
@@ -999,12 +1037,10 @@ function mountTyped(el, params, ctx) {
         if (evt.type === 'ocr' && evt.id && evt.id !== id) return;
         const n = state.notes.get(id);
         if (!n) { drawShell(); return; }
-        // Someone else changed this note (another device): show it, unless we're typing.
-        if (!editing && editor && rich && (evt.type === 'remote' || evt.type === 'sealed')) {
-          const cur = editor.getJSON();
-          const next = rich.noteDoc(n);
-          if (JSON.stringify(cur) !== JSON.stringify(next)) editor.commands.setContent(next, false);
-        }
+        // The note changed elsewhere (another device, or another screen here):
+        // show it now unless there are words typed here that aren't saved yet
+        // (then the next save keeps both, see persist).
+        if (editor && rich && guard.theirs(n) && !dirty && !guard.mine(editor.getJSON())) bringIn(n);
         if (!editing) { drawHead(); drawFigures(); drawExtra(); } else if (evt.type === 'ocr') drawFigures();
         if (recSig(note()) !== shownSig) drawRecordings();
         drawProps();

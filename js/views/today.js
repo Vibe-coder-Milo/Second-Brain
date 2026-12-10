@@ -1,6 +1,7 @@
 // Today: the week at a glance, what's due, today's note, and what you captured.
 
 import { html, raw, $, toast, debounce, fmtTime, fmtDate, firstLine } from '../util.js';
+import { editGuard, showDoc } from '../editguard.js';
 import * as V from '../vault.js';
 import { state } from '../vault.js';
 import { displayTitle, regionColors, kindName, textFor } from '../model.js';
@@ -10,7 +11,7 @@ import { icons } from '../icons.js';
 import { datePicker, labelPicker } from '../ui.js';
 import { allTasks, setTask, dailyNote, ensureDaily, addTaskToDaily, isoToday, addDays, isoOf, dueLabel } from '../notework.js';
 import { docPlainText, docLabels } from '../doc.js';
-import { syncNotices, syncNow } from '../sync.js';
+import { noticesHtml, wireNotices } from './notices.js';
 
 const longDay = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
 
@@ -72,6 +73,8 @@ export function mount(el, params, ctx) {
   let suggest = null;
   let unfloat = null;
   let dirty = false;
+  // Which version of the day's note the editor matches (see editguard.js).
+  const guard = editGuard();
   let destroyed = false;
 
   const weekOf = (iso) => {
@@ -85,15 +88,8 @@ export function mount(el, params, ctx) {
   function drawNotices() {
     const box = $('#t-notices', el);
     if (!box) return;
-    const list = syncNotices();
-    box.innerHTML = list.map((x) => html`<div class="notice warn" data-kind="${x.kind}">${raw(icons.cloudErr({ size: 18 }))}<span>${x.text}</span>${x.act === 'sync'
-      ? html`<button type="button" class="btn btn-sm" data-notice-sync>Sync now</button>`
-      : html`<a class="btn btn-sm" href="#/settings">Open Settings</a>`}</div>`).join('');
-    box.querySelector('[data-notice-sync]')?.addEventListener('click', async (e) => {
-      e.currentTarget.disabled = true;
-      try { await syncNow(); } catch (ex) { toast(ex.message || 'Sync didn’t work.'); }
-      drawNotices();
-    });
+    box.innerHTML = noticesHtml();
+    wireNotices(box, { ctx, redraw: drawNotices });
   }
   function draw() {
     const today = isoToday();
@@ -261,6 +257,7 @@ export function mount(el, params, ctx) {
       pickDate: (cur, cb) => datePicker(host, cur).then((d) => cb(d)),
       images: { sealed: () => false },
     });
+    guard.mark(n, editor.getJSON());
     // Today's note keeps the default text from when it was made (a new one: the current default).
     applyTextDefaults(textFor(n, state.config), host);
     editor.on('focus', showBar);
@@ -295,20 +292,37 @@ export function mount(el, params, ctx) {
   }
 
   const saveSoon = debounce(() => persist(), 800);
+  function bringIn(n) {
+    if (!editor || !R) return;
+    showDoc(editor, R.noteDoc(n));
+    guard.mark(n, editor.getJSON());
+  }
   async function flush() { saveSoon.cancel(); await persist(); }
+  // Put away: save now, so it syncs as the app goes.
+  const onHidden = () => { if (document.visibilityState === 'hidden') flush(); };
+  document.addEventListener('visibilitychange', onHidden);
   async function persist() {
     if (!dirty || !editor || !R) return;
     dirty = false;
     const doc = editor.getJSON();
     const n = dailyNote(day);
     try {
+      // The day's note changed elsewhere (another device) since the editor last
+      // matched it: nothing typed here, show that; typed here, keep both (see
+      // editguard.js). A day's note made on another device counts too.
+      if (n && guard.theirs(n)) {
+        if (!guard.mine(doc)) { bringIn(n); return; }
+        guard.mark(n, doc);
+        await V.saveConflictCopy(n);
+        toast('Today’s note was also changed on another device. That version is in your inbox as a conflict copy.');
+      }
       if (!n) {
         if (!docPlainText(doc).trim() && !docLabels(doc).length) return;
-        await ensureDaily(day, doc);
+        guard.mark(await ensureDaily(day, doc), doc);
       } else {
         const body = R.markdownOf(doc);
-        if (JSON.stringify(n.doc) === JSON.stringify(doc)) return;
-        await V.saveNote({ ...n, doc, body });
+        if (JSON.stringify(n.doc) === JSON.stringify(doc)) { guard.mark(n, doc); return; }
+        guard.mark(await V.saveNote({ ...n, doc, body }), doc);
       }
       drawNoteLink();
     } catch (e) { toast(e.message || 'Couldn’t save today’s note.'); }
@@ -322,10 +336,8 @@ export function mount(el, params, ctx) {
     drawCaptures();
     drawNoteLink();
     const n = dailyNote(day);
-    if (editor && n && !editor.isFocused && !dirty && R) {
-      const next = R.noteDoc(n);
-      if (JSON.stringify(editor.getJSON()) !== JSON.stringify(next)) editor.commands.setContent(next, false);
-    }
+    // Changed elsewhere: show it, unless words typed here aren't saved yet.
+    if (editor && n && R && guard.theirs(n) && !dirty && !guard.mine(editor.getJSON())) bringIn(n);
   }, 200);
 
   return {
@@ -343,6 +355,7 @@ export function mount(el, params, ctx) {
     },
     destroy() {
       destroyed = true;
+      document.removeEventListener('visibilitychange', onHidden);
       flush();
       hideBar();
       editor?.destroy();

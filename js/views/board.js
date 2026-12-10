@@ -659,6 +659,9 @@ export function mount(el, params, ctx) {
   }
 
   const saveSoon = debounce(() => flush(), 600);
+  // Put away: save now (not 0.6 s later), so it syncs as the app goes.
+  const onHidden = () => { if (document.visibilityState === 'hidden') flush(); };
+  document.addEventListener('visibilitychange', onHidden);
   function flush() {
     saveSoon.cancel();
     if (!pending || !data || !pageId) return saving;
@@ -1715,6 +1718,7 @@ export function mount(el, params, ctx) {
       window.removeEventListener('resize', onResize);
       window.removeEventListener('sb-theme', onThemeChange);
       window.removeEventListener('keyup', onKeyUp);
+      document.removeEventListener('visibilitychange', onHidden);
       if (editing) endEdit();
       flush().then(() => discardIfEmpty());
       document.body.classList.remove('inking', 'boarding');

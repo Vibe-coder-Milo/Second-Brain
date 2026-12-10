@@ -7,7 +7,8 @@ import { meta } from '../db.js';
 import { PALETTE, TEXT_DEFAULT_COLORS, REGION_COLOUR_NAMES, regionColors, withNewText } from '../model.js';
 import { FONT_IDS, TEXT_SIZES, TEXT_SIZE, HEAD_SIZES, HEAD_NAMES, headSize, fontCss } from '../fonts.js';
 import { passphraseStrength } from '../crypto.js';
-import { probe, syncNow, explainError, syncNotices, tokenExpiresAt } from '../sync.js';
+import { probe, syncNow, explainError, tokenExpiresAt } from '../sync.js';
+import { noticesHtml, wireNotices } from './notices.js';
 import { confirmSheet, openSheet, popover, passphraseSheet } from '../ui.js';
 import * as C from '../crypto.js';
 import * as B from '../deviceunlock.js';
@@ -211,7 +212,7 @@ export function mount(main, params, ctx) {
             ${s.state === 'syncing' ? 'Syncing…' : s.state === 'uploading' ? `Uploading in batches${s.left ? `, ${s.left} left` : ''}` : s.state === 'error' ? s.message : s.state === 'offline' ? 'Offline. Changes will sync when you’re back online.' : `Synced ${fmtAgo(s.lastSyncAt)}`}</p>
           ${s.state === 'uploading' ? html`<p class="hint">GitHub accepts about 500 uploads an hour, so after a big import (lots of PDF pages) the rest goes up in batches${s.resumeAt && s.resumeAt - Date.now() > 90000 ? `, next at ${new Date(s.resumeAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}. New edits go first. It carries on whenever the app is open.</p>` : ''}
           <p class="hint">Encrypted notes sync to <strong>${sync.owner}/${sync.repo}</strong> (${sync.branch}). GitHub only ever sees scrambled data.</p>
-          ${syncNotices().map((x) => html`<p class="notice warn">${raw(icons.cloudErr({ size: 18 }))}<span>${x.text}</span></p>`)}
+          <div class="notices" id="s-notices">${raw(noticesHtml({ settingsLink: false }))}</div>
           ${tokenExpiresAt() ? html`<p class="hint">Your GitHub token expires on ${new Date(tokenExpiresAt()).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}.</p>` : html`<p class="hint">Add when your GitHub token expires (Change repo or token) and the app will remind you a week before.</p>`}
           <div class="btn-row">
             <button type="button" class="btn" data-act="sync-now">Sync now</button>
@@ -347,6 +348,8 @@ export function mount(main, params, ctx) {
 
   function bind() {
     const on = (sel, fn) => main.querySelectorAll(sel).forEach((b) => { b.onclick = (e) => fn(b, e); });
+    const nbox = main.querySelector('#s-notices');
+    if (nbox) wireNotices(nbox, { ctx, redraw: draw });
     on('[data-act=sync-now]', async () => { try { await syncNow(); toast('Synced'); } catch (e) { toast(explainError(e)); } draw(); });
     on('[data-act=edit-sync]', () => { editingSync = true; draw(); });
     on('[data-act=cancel-sync]', () => { editingSync = false; draw(); });

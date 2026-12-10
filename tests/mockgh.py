@@ -12,6 +12,10 @@ class MockRepo:
         self.head = None
         self.calls = []
         self.fail_next_ref_update = False
+        # Like GitHub with a very big repo: a whole-tree listing (recursive=1)
+        # stops after this many files and says `truncated`. Folders asked for
+        # one at a time (no recursive) are listed whole.
+        self.truncate_after = None
         if not empty:
             readme = self._blob(b'# second-brain-data\n')
             tree = self._tree({'README.md': readme})
@@ -79,8 +83,19 @@ class MockRepo:
             return 200, {'sha': sha, 'tree': {'sha': c['tree']}, 'parents': [{'sha': p} for p in c['parents']]}
         if method == 'GET' and path.startswith('/git/trees/'):
             sha = path.rsplit('/', 1)[1]
+            if ':' in sha:  # one folder of a tree (see below)
+                root, folder = sha.split(':', 1)
+                t = self.trees[root]
+                return 200, {'sha': sha, 'truncated': False, 'tree': [{'path': p[len(folder) + 1:], 'mode': '100644', 'type': 'blob', 'sha': s} for p, s in t.items() if p.startswith(folder + '/')]}
             t = self.trees[sha]
-            return 200, {'sha': sha, 'truncated': False, 'tree': [{'path': p, 'mode': '100644', 'type': 'blob', 'sha': s} for p, s in t.items()]}
+            if self.query.get('recursive'):
+                items = [{'path': p, 'mode': '100644', 'type': 'blob', 'sha': s} for p, s in t.items()]
+                cut = self.truncate_after is not None and len(items) > self.truncate_after
+                return 200, {'sha': sha, 'truncated': cut, 'tree': items[:self.truncate_after] if cut else items}
+            # Top level only: files there, and each folder as a tree entry.
+            top = [{'path': p, 'mode': '100644', 'type': 'blob', 'sha': s} for p, s in t.items() if '/' not in p]
+            folders = sorted({p.split('/', 1)[0] for p in t if '/' in p})
+            return 200, {'sha': sha, 'truncated': False, 'tree': top + [{'path': f, 'mode': '040000', 'type': 'tree', 'sha': f'{sha}:{f}'} for f in folders]}
         if method == 'GET' and path.startswith('/git/blobs/'):
             sha = path.rsplit('/', 1)[1]
             b64 = base64.b64encode(self.blobs[sha]).decode()

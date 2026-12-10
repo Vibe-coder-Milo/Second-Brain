@@ -3,7 +3,7 @@
 import * as C from './crypto.js';
 import { meta, records, files, wipeAll } from './db.js';
 import { uid, bytesToB64, b64ToBytes, utf8, fromUtf8 } from './util.js';
-import { normNote, normNotebook, normConfig, defaultConfig, deviceLabel } from './model.js';
+import { normNote, normNotebook, normConfig, defaultConfig, deviceLabel, displayTitle } from './model.js';
 
 export const CONFIG_ID = '__config';
 
@@ -376,6 +376,27 @@ export async function saveNote(note, { touch = true, id = null } = {}) {
   try { return await run; } finally { if (saveQueue.get(qid) === run) saveQueue.delete(qid); }
 }
 
+// Two versions of one note and only one can be the note: the other is kept as
+// a "conflict copy" in the inbox (from sync, or from an editor that was typing
+// while the note changed elsewhere). Returns the saved copy.
+export function saveConflictCopy(loser) {
+  return saveNote({
+    ...normNote({ ...loser }),
+    id: uid('n'),
+    title: `${displayTitle(loser)} (conflict copy)`,
+    titleAuto: false,
+    inbox: true,
+    region: null,
+    suggestedRegion: loser.region,
+    daily: null,
+    source: 'conflict',
+    files: [],
+    recordings: [],
+    links: [],
+    suggested: [],
+  });
+}
+
 export async function saveNotes(list) {
   const out = [];
   for (const n of list) out.push(await saveNote(n));
@@ -743,6 +764,28 @@ export function pdfInUse(fileId, { page = null, note = null } = {}) {
     for (const p of n.pages || []) if (p.pdf?.file === fileId && p.id !== page) return true;
   }
   return false;
+}
+
+// ---- Removed on another device, kept here ------------------------------------
+// A note or notebook missing from the GitHub copy that was NOT in this
+// device's Recently deleted (things deleted on purpose go there first, and
+// that syncs). sync.js keeps it in Recently deleted here, as a copy only this
+// device has (`localOnly`: not uploaded, and gone for good after 30 days like
+// anything else there); putting it back uploads it again, files included.
+// Returns the ids of the files it owns, or null if it can't be kept here.
+export async function keepRemoved(id) {
+  const n = state.notes.get(id) || state.notebooks.get(id);
+  if (!n) return null;
+  const kid = n.sealed ? 's' : 'm';
+  if (!state.keys[kid]) return null;
+  const obj = { ...n, binnedAt: Date.now(), binBatch: null };
+  await writeRecord(id, obj, kid);
+  const rec = await records.get(id);
+  await records.put({ ...rec, dirty: false, remoteSha: null, localOnly: true });
+  place(id, obj);
+  const ids = new Set([...(n.files || []).map((f) => f.id), ...(n.recordings || []).map((r) => r.fileId).filter(Boolean), ...await pageFileIds(n)]);
+  if (n.cover?.photo) ids.add(n.cover.photo);
+  return [...ids];
 }
 
 export function revokeFileURLs() {

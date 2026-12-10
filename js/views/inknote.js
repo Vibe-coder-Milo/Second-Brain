@@ -1506,6 +1506,9 @@ export function mount(el, params, ctx) {
   // Back from another app: still on the page you were reading (iPadOS may have
   // redrawn the app at other sizes meanwhile, which can move the pages).
   const onBack = () => {
+    // Put away: save the writing now (it would wait 0.6 s), so it syncs as the
+    // app goes (sync.scheduleSync sends at once while hidden).
+    if (document.visibilityState === 'hidden') { flush(); return; }
     if (document.visibilityState !== 'visible') return;
     setTimeout(() => {
       const n = note();
