@@ -88,7 +88,7 @@ through a private GitHub repo. Everything is encrypted on the device.
   - models: transformers and onnxruntime (`ort/`) with the model files;
   - OCR: tesseract.
 - **Service worker** (`sw.js`):
-  - Bump `VERSION` (`sb-vN`; currently `sb-v30.2`; `appupdate.newerFirst` sorts 29.10 after 29.9; small follow-ups can be `.1`, `.2` as the owner asked) on every release.
+  - Bump `VERSION` (`sb-vN`; currently `sb-v30.3`; `appupdate.newerFirst` sorts 29.10 after 29.9; small follow-ups can be `.1`, `.2` as the owner asked) on every release.
   - Add every new JS/CSS file to `SHELL`, or it won't work offline.
   - The app shows an update bar (`js/appupdate.js`). Since `sb-v30.2` a new
     version installs fresh (`cache: 'reload'`), then WAITS: Update now (or the
@@ -131,7 +131,7 @@ through a private GitHub repo. Everything is encrypted on the device.
 | Area | Files |
 |---|---|
 | Entry, routing, auto-lock, background jobs | `js/app.js` |
-| Vault: unlock, in-memory notes, writes, events | `js/vault.js`, `js/db.js` (IndexedDB `second-brain`: stores `meta`, `records`, `files`, `local`) |
+| Vault: unlock, in-memory notes, writes, events | `js/vault.js`, `js/db.js` (IndexedDB `second-brain` v3: stores `meta`, `records`, `files`, `local`, `filemeta`) |
 | Encryption | `js/crypto.js`; Touch ID / Face ID in `js/deviceunlock.js` |
 | Sync (GitHub Git Data API) | `js/sync.js` |
 | Note model, regions, search | `js/model.js`, `js/doc.js`, `js/notework.js` (tasks, daily notes, ink summaries) |
@@ -352,6 +352,20 @@ through a private GitHub repo. Everything is encrypted on the device.
     Sealed ones wait while locked. `t6v`.
   - While the app is hidden, `scheduleSync` syncs at once; the note,
     handwritten page and whiteboard screens save on `visibilitychange` hidden.
+  - **Sync never reads every file** (since `sb-v30.3`): `files.list()` reads
+    `filemeta` (each file's record without `data`, plus `size`), which
+    `db.js` writes in the same transaction as `files` (`put`, `putMany`,
+    `del`, `clear`); the v3 upgrade fills it once from the files there. File
+    contents are read with `files.get` only to send or merge. `files.all()`
+    is left for nothing in sync; don't bring it back there. A pull never
+    overwrites a local file that is dirty (repairs its details instead).
+  - **The note being written is held** (`writingIn(id, on)` from `inknote.js`
+    and `board.js`; `holdWriting`, `heldSince`, `HOLD_MS` 5 min): its record
+    and files aren't pushed by quiet syncs while it's open, at most every
+    5 min; leaving it, the app hidden or a non-quiet `syncNow()` (Sync now)
+    sends them (`urgent`). `state.sync.held` drives the status line. Before
+    30.3 a page went up whole after every 4 s pause (about 10x its size in
+    the GitHub copy). `t6x`.
 - **Organiser:** classifies by exemplar phrases (0.6 × best + 0.4 × second).
   The thresholds come from measurements. Re-measure if you change them.
 - **iOS Safari:**
@@ -392,7 +406,8 @@ Baselines at 10,000 notes (headless, no GPU):
 | Search | ~0.1 s |
 | Map opens | ~4 s, then idle |
 | Save with the map open | ~0.06 s |
-| Startup JS before unlock | ~510 KB |
+| Startup JS before unlock | ~870 KB (0.3 s to the lock screen at 4x CPU slowdown) |
+| 1,240 written pages: unlock / open a 40-page note | 0.25 s / 0.3 s |
 | Long PDF flipping | memory stays flat (decoded pages kept: about 7) |
 
 ## Requests from the owner
@@ -932,9 +947,36 @@ reloads, which lets it take over (`appupdate.switchNow`/`stuck`; Chromium left
 it waiting in about 1 t6w run in 4). The Safari-engine set wasn't run this
 time: this session's network blocked Playwright's WebKit download.
 Tests `t6v` (two devices), `t6w` (updates on a copy of the app, port 8767).
-Still open from the review (owner not yet asked): 6 sync reads every file
-into memory each time (`files.all()`), 7 backup builds one giant string,
-9 the GitHub copy only grows (measure first), 10 no automatic test runs,
+Still open from the review: 6, 7 and 9 were done in `sb-v30.3` (below);
+10 no automatic test runs, 11 very large files, 12 a safety checklist on
+Today.
+
+### 11 Dec 2026 (`sb-v30.3`: performance and long-term review, items 1 to 4)
+
+The owner asked for a review focused on performance, user experience and
+long-term use; measured with 10,000 typed notes and 1,240 written pages
+(scratch scripts, ideas in the reply). Speed was fine everywhere; what grows
+with years of handwriting wasn't. Owner said "ok" to 1 to 4:
+1. Sync reads each file's details, not every page (`filemeta`, see Sync).
+   Before: 212 MB read every 3 minutes at 1,240 pages.
+2. Backup v2 (`exportBackup`): a header line (format, v 2, keyring) then one
+   JSON line per record (`r`) or file (`f`), built into Blobs a file at a
+   time; `restoreBackup(fileOrText)` reads lines as a stream (`eachLine`),
+   checks the passphrase on the header before writing, writes in batches;
+   v1 (one object) still restores. Markdown export streams into the zip
+   (fflate `Zip`, pictures stored, Markdown deflated). Before: one 283 MB
+   string, and every page picture held at once.
+3. The note being written is held (see Sync). Status line: "Saved here. The
+   open note syncs when you leave it".
+4. `navigator.storage.persist()` after each unlock until granted (Settings
+   already showed space used and whether protected; the review wrongly said
+   it didn't).
+Test `t6x`. Ideas from the same review, not built yet: conflict copies with
+"Compare" side by side and "Keep this one"; "Copy details for Claude" for
+reporting problems; staying unlocked within the auto-lock time after iPadOS
+closes the app (owner's call: less strict); drawing the next handwritten page
+in advance (worst 0.24 s per screen on a fast computer; ask whether the iPad
+stutters); Inbox in batches. Review items still open: 10 automatic test runs,
 11 very large files, 12 a safety checklist on Today.
 
 ## Ideas noted, not requested

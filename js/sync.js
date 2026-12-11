@@ -166,7 +166,8 @@ export function uploadRoom() {
 
 // Pushes in the order to send them: each note with its files (files first,
 // so a note never arrives before its pages), small bundles first.
-function orderPushes(pushes) {
+// Which note or notebook each file belongs to.
+function fileOwners() {
   const owner = new Map();
   for (const n of [...state.notes.values(), ...state.notebooks.values()]) {
     for (const f of n.files || []) owner.set(f.id, n.id);
@@ -174,6 +175,10 @@ function orderPushes(pushes) {
     for (const r of n.recordings || []) if (r.fileId) owner.set(r.fileId, n.id);
     if (n.cover?.photo) owner.set(n.cover.photo, n.id);
   }
+  return owner;
+}
+
+function orderPushes(pushes, owner = fileOwners()) {
   const bundles = new Map();
   for (const p of pushes) {
     const key = p.kind === 'notes' ? p.rec.id : owner.get(p.rec.id) || `file:${p.rec.id}`;
@@ -201,6 +206,7 @@ export function syncNow(opts) {
       do {
         again = false;
         await syncOnce(opts);
+        opts = { ...opts, quiet: true }; // a repeat is for changes made meanwhile
       } while (again);
     } finally {
       running = null;
@@ -210,13 +216,15 @@ export function syncNow(opts) {
 }
 
 async function syncOnce({ quiet = false } = {}) {
+  // Sync now (not quiet) or the app being put away: nothing is held back.
+  const urgent = !quiet || document.visibilityState === 'hidden';
   const gh = ghFromDevice();
   if (!gh || state.status !== 'unlocked') { setSync({ state: 'off' }); return; }
   if (!navigator.onLine) { setSync({ state: 'offline', message: explainError() }); return; }
   setSync({ state: 'syncing', message: '' });
   try {
     for (let attempt = 0; attempt < 4; attempt++) {
-      const done = await attemptSync(gh);
+      const done = await attemptSync(gh, urgent);
       if (done) {
         const now = Date.now();
         await meta.set('lastSyncAt', now);
@@ -247,12 +255,21 @@ async function syncOnce({ quiet = false } = {}) {
 }
 
 // One pass. Returns false if the branch moved underneath us and we should retry.
-async function attemptSync(gh) {
+async function attemptSync(gh, urgent = true) {
   const lastHead = await meta.get('lastHead');
   const localRecs = await records.all();
-  const localFiles = await files.all();
+  // Only each file's details: contents are read when a file is sent or
+  // merged. Before v30.3 every page and picture was read into memory at
+  // every sync (212 MB for 1,240 written pages), every 3 minutes.
+  const localFiles = await files.list();
   const keyringDirty = !!(await meta.get('keyringDirty'));
-  const anyDirty = keyringDirty || localRecs.some((r) => r.dirty) || localFiles.some((f) => f.dirty);
+  const owners = fileOwners();
+  const held = holdWriting(urgent);
+  const heldId = (kind, r) => (kind === 'notes' ? r.id : owners.get(r.id));
+  const isHeld = (kind, r) => held.size > 0 && held.has(heldId(kind, r));
+  const anyDirty = keyringDirty || localRecs.some((r) => r.dirty && !isHeld('notes', r)) || localFiles.some((f) => f.dirty && !isHeld('files', f));
+  const heldNow = localRecs.some((r) => r.dirty && isHeld('notes', r)) || localFiles.some((f) => f.dirty && isHeld('files', f));
+  if (!!state.sync.held !== heldNow) setSync({ held: heldNow });
 
   // Cheap check: nothing changed on either side.
   if (!anyDirty && lastHead) {
@@ -341,6 +358,15 @@ async function attemptSync(gh) {
   };
   plan('notes', localRecs);
   plan('files', localFiles);
+  // The note being written waits (see holdWriting).
+  if (held.size) {
+    for (let i = pushes.length - 1; i >= 0; i--) {
+      const id = heldId(pushes[i].kind, pushes[i].rec);
+      if (!held.has(id)) continue;
+      pushes.splice(i, 1);
+      if (!heldSince.has(id)) heldSince.set(id, Date.now());
+    }
+  }
   for (const [key, sha] of remote) {
     if (seen.has(key)) continue;
     const [kind, id] = key.split(':');
@@ -355,6 +381,9 @@ async function attemptSync(gh) {
     await applyRemoteRecord(rec);
   });
   await pool(pulls.filter((p) => p.kind === 'files'), 3, async (p) => {
+    // Never over a change made here that the details list missed.
+    const cur = await files.get(p.id);
+    if (cur?.dirty && !cur.deleted) { await files.put(cur); return; }
     const { k, data } = unpackFile(b64ToBytes((await gh.getBlob(p.sha)).content));
     await files.put({ id: p.id, k, type: fileType(p.id), data, rev: 1, dirty: false, deleted: false, remoteSha: p.sha });
     forgetPageCache(p.id);
@@ -362,7 +391,9 @@ async function attemptSync(gh) {
   });
 
   // ---- Handwritten pages edited on two devices: keep both sets of ink.
-  for (const { rec, sha } of fileConflicts) {
+  for (const { rec: brief, sha } of fileConflicts) {
+    const rec = await files.get(brief.id);
+    if (!rec) continue;
     try {
       const { k, data } = unpackFile(b64ToBytes((await gh.getBlob(sha)).content));
       const key = state.keys[k];
@@ -454,13 +485,16 @@ async function attemptSync(gh) {
       e.retryAt = nextAt;
       throw e;
     }
-    const ordered = orderPushes(pushes);
+    const ordered = orderPushes(pushes, owners);
     const batch = ordered.slice(0, take);
     left = ordered.length - batch.length;
     pushes.length = 0;
     pushes.push(...batch);
     spend(batch.length + 3 + (pushKeyring ? 1 : 0));
-    await pool(pushes, 4, async ({ kind, rec }) => {
+    await pool(pushes, 4, async ({ kind, rec: brief }) => {
+      // A file's contents are read only now, one at a time.
+      const rec = kind === 'files' ? await files.get(brief.id) : brief;
+      if (!rec) return;
       const content = kind === 'notes' ? textToB64(JSON.stringify(rec.env)) : bytesToB64(packFile(rec));
       const blob = await gh.createBlob(content);
       treeEntries.push({ path: `${kind}/${rec.id}.${kind === 'notes' ? 'json' : 'bin'}`, mode: '100644', type: 'blob', sha: blob.sha });
@@ -675,6 +709,35 @@ const soon = debounce(() => { pendingLocal = false; syncNow({ quiet: true }).cat
 // the check below on hiding, so those last words come through here.
 const atOnce = debounce(() => { pendingLocal = false; syncNow({ quiet: true }).catch(() => {}); }, 150);
 let pendingLocal = false; // a change is waiting for the 4-second pause
+// ---- The note being written --------------------------------------------------
+// A handwritten page is one file, sent whole each time it changes, and GitHub
+// keeps every copy. Sent after every 4-second pause, a page written for a
+// quarter of an hour went up dozens of times (about ten times its size in
+// the GitHub copy). So while a handwritten note or whiteboard is open its
+// changes go up at most every HOLD_MS, and at once when you leave it, put the
+// app away or tap Sync now. They're saved on the device all along.
+export const HOLD_MS = 5 * 60 * 1000;
+const writingNow = new Map(); // note id -> screens showing it
+const heldSince = new Map(); // note id -> when its changes were first held back
+export function writingIn(id, on) {
+  if (!id) return;
+  const n = (writingNow.get(id) || 0) + (on ? 1 : -1);
+  if (n > 0) { writingNow.set(id, n); return; }
+  writingNow.delete(id);
+  heldSince.delete(id);
+  if (state.sync.held) scheduleSync(); // left the note: send what waited
+}
+function holdWriting(urgent) {
+  const out = new Set();
+  if (urgent) { heldSince.clear(); return out; }
+  const now = Date.now();
+  for (const id of writingNow.keys()) {
+    if (heldSince.has(id) && now - heldSince.get(id) >= HOLD_MS) { heldSince.delete(id); continue; }
+    out.add(id);
+  }
+  return out;
+}
+
 export function scheduleSync() {
   if (!isConfigured()) return;
   pendingLocal = true;

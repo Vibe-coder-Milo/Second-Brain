@@ -52,10 +52,30 @@ async function pngOfPage(page, n = null) {
   return new Uint8Array(await blob.arrayBuffer());
 }
 
-// Build a zip of notes. `place(n)` returns the folder for a note.
+// Build a zip of notes. `place(n)` returns the folder for a note. Each file
+// goes into the zip as soon as it's made, a few MB at a time, so the export
+// never holds every page picture at once (since 30.3: with 1,240 written
+// pages it would have needed over a gigabyte).
 async function zipNotes(list, place, name) {
-  const { zipSync, strToU8 } = await import('../vendor/fflate.min.js');
-  const out = {};
+  const { Zip, ZipDeflate, ZipPassThrough, strToU8 } = await import('../vendor/fflate.min.js');
+  const parts = [];
+  let chunk = [];
+  let size = 0;
+  let finish;
+  const finished = new Promise((res, rej) => { finish = { res, rej }; });
+  const zip = new Zip((err, data, final) => {
+    if (err) { finish.rej(err); return; }
+    chunk.push(data);
+    size += data.length;
+    if (size > 4e6 || final) { parts.push(new Blob(chunk)); chunk = []; size = 0; }
+    if (final) finish.res();
+  });
+  // Pictures and other files are already compressed: stored as they are.
+  const put = (path, bytes, squeeze = false) => {
+    const f = squeeze ? new ZipDeflate(path, { level: 6 }) : new ZipPassThrough(path);
+    zip.add(f);
+    f.push(bytes, true);
+  };
   const used = new Set();
   const unique = (p) => { let x = p; let i = 2; while (used.has(x.toLowerCase())) x = p.replace(/(\.\w+)$/, ` ${i++}$1`); used.add(x.toLowerCase()); return x; };
   let done = 0;
@@ -67,7 +87,7 @@ async function zipNotes(list, place, name) {
         const b = await V.fileBytes(f.id);
         if (!b) continue;
         const p = unique(`attachments/${f.id}.${extFor(f.type)}`);
-        out[p] = b.bytes || b;
+        put(p, b.bytes || b);
         images.push(`${'../'.repeat(folder.split('/').filter(Boolean).length)}${p}`);
       }
       if (n.kind === 'board' && n.pages[0]) {
@@ -75,25 +95,26 @@ async function zipNotes(list, place, name) {
         const c = await renderBoardCanvas(await V.loadPage(n.pages[0].id), { widthPx: 1800 });
         const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
         const p = unique(`attachments/${safeName(displayTitle(n))}.png`);
-        out[p] = new Uint8Array(await blob.arrayBuffer());
+        put(p, new Uint8Array(await blob.arrayBuffer()));
         images.push(`${'../'.repeat(folder.split('/').filter(Boolean).length)}${encodeURI(p)}`);
       }
       if (n.kind === 'ink') {
         for (const [i, pg] of n.pages.entries()) {
           const p = unique(`attachments/${safeName(displayTitle(n))} page ${i + 1}.png`);
-          out[p] = await pngOfPage(pg, n);
+          put(p, await pngOfPage(pg, n));
           images.push(`${'../'.repeat(folder.split('/').filter(Boolean).length)}${encodeURI(p)}`);
         }
       }
     } catch (e) { console.warn('export images', n.id, e); }
     const file = unique(`${folder}${folder ? '/' : ''}${n.daily ? n.daily : safeName(displayTitle(n))}.md`);
-    out[file] = strToU8(noteToMarkdown(n, { images }));
+    put(file, strToU8(noteToMarkdown(n, { images })), true);
     done++;
     if (done % 20 === 0) toast(`Exported ${done} of ${list.length}…`);
   }
-  out['README.md'] = strToU8(`# ${name}\n\nExported from Second brain on ${new Date().toLocaleString()}.\n\nEach note is a Markdown file. Links between notes use [[Title]], which Obsidian and similar apps understand. Images and handwritten pages are in attachments/.\n`);
-  const zip = zipSync(out, { level: 6 });
-  return new Blob([zip], { type: 'application/zip' });
+  put('README.md', strToU8(`# ${name}\n\nExported from Second brain on ${new Date().toLocaleString()}.\n\nEach note is a Markdown file. Links between notes use [[Title]], which Obsidian and similar apps understand. Images and handwritten pages are in attachments/.\n`), true);
+  zip.end();
+  await finished;
+  return new Blob(parts, { type: 'application/zip' });
 }
 
 // Every note as Markdown files, for keeping elsewhere. Sealed notes are left

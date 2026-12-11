@@ -1,6 +1,6 @@
 // Settings: sync, security, sealed notes, regions, backup.
 
-import { html, raw, $, fmtAgo, toast, downloadText, isoDay, copyText } from '../util.js';
+import { html, raw, $, fmtAgo, toast, downloadBlob, isoDay, copyText } from '../util.js';
 import * as V from '../vault.js';
 import { state } from '../vault.js';
 import { meta } from '../db.js';
@@ -209,7 +209,7 @@ export function mount(main, params, ctx) {
         <h2 id="s-sync">Sync with GitHub</h2>
         ${sync && !editingSync ? html`
           <p class="status-line ${s.state === 'error' ? 'error' : ''}">${s.state === 'error' ? icons.cloudErr({ size: 18 }) : icons.cloud({ size: 18 })}
-            ${s.state === 'syncing' ? 'Syncing…' : s.state === 'uploading' ? `Uploading in batches${s.left ? `, ${s.left} left` : ''}` : s.state === 'error' ? s.message : s.state === 'offline' ? 'Offline. Changes will sync when you’re back online.' : `Synced ${fmtAgo(s.lastSyncAt)}`}</p>
+            ${s.state === 'syncing' ? 'Syncing…' : s.state === 'uploading' ? `Uploading in batches${s.left ? `, ${s.left} left` : ''}` : s.state === 'error' ? s.message : s.state === 'offline' ? 'Offline. Changes will sync when you’re back online.' : `Synced ${fmtAgo(s.lastSyncAt)}${s.held ? '. The note you’re writing in syncs when you leave it, or every few minutes' : ''}`}</p>
           ${s.state === 'uploading' ? html`<p class="hint">GitHub accepts about 500 uploads an hour, so after a big import (lots of PDF pages) the rest goes up in batches${s.resumeAt && s.resumeAt - Date.now() > 90000 ? `, next at ${new Date(s.resumeAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}. New edits go first. It carries on whenever the app is open.</p>` : ''}
           <p class="hint">Encrypted notes sync to <strong>${sync.owner}/${sync.repo}</strong> (${sync.branch}). GitHub only ever sees scrambled data.</p>
           <div class="notices" id="s-notices">${raw(noticesHtml({ settingsLink: false }))}</div>
@@ -337,7 +337,7 @@ export function mount(main, params, ctx) {
 
       <section aria-labelledby="s-about">
         <h2 id="s-about">This device</h2>
-        <p class="hint">${usage || 'Storage use unknown'}. ${persisted ? 'Storage is protected from automatic clean-up.' : 'On iPhone and iPad, add this app to your Home Screen so the system keeps its storage.'}</p>
+        <p class="hint">${usage || 'Storage use unknown'}. ${persisted ? 'Storage is protected from automatic clean-up.' : 'Not protected from clean-up yet: the app asks each time you unlock. On iPhone and iPad, using it from the Home Screen helps. Keep sync on so GitHub has a copy.'}</p>
         <p class="hint">Text in images is read on this device. Nothing is uploaded except encrypted sync to your own GitHub repo.</p>
         <div class="set-row"><span class="hint" id="s-version" style="font-weight:400">Version …</span><button type="button" class="btn btn-sm" data-act="check-update">Check for updates</button></div>
         <div class="btn-row"><button type="button" class="btn btn-danger" data-act="wipe">Erase this device</button></div>
@@ -558,7 +558,7 @@ export function mount(main, params, ctx) {
       b.textContent = 'Export everything as Markdown';
     });
     on('[data-act=backup]', async () => {
-      downloadText(`second-brain-backup-${isoDay()}.json`, await V.exportBackup(), 'application/json');
+      downloadBlob(`second-brain-backup-${isoDay()}.json`, await V.exportBackup());
       toast('Backup downloaded');
     });
     on('[data-act=wipe]', async () => {

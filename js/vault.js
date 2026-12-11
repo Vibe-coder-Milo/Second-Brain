@@ -853,27 +853,93 @@ export function lockSealed() {
 
 // ---- Backup / wipe ---------------------------------------------------------
 
+// The backup: a line of JSON naming the format and holding the lock file,
+// then one line per note and one per file (v2, since 30.3). It's built a
+// file at a time into the download, never as one string: with 1,240 written
+// pages the old single string was 283 MB, more than an iPad can hold.
+// Everything in it stays encrypted. Older backups (v1, one JSON object)
+// still restore.
 export async function exportBackup() {
-  const recs = (await records.all()).filter((r) => !r.deleted);
-  const fls = (await files.all()).filter((f) => !f.deleted);
-  return JSON.stringify({
-    format: 'second-brain-backup',
-    v: 1,
-    exportedAt: new Date().toISOString(),
-    keyring: state.keyring,
-    records: recs.map((r) => ({ id: r.id, env: r.env })),
-    files: fls.map((f) => ({ id: f.id, k: f.k, type: f.type, data: bytesToB64(f.data) })),
-  });
+  const parts = [];
+  let chunk = [];
+  let size = 0;
+  const add = (obj) => {
+    const line = `${JSON.stringify(obj)}\n`;
+    chunk.push(line);
+    size += line.length;
+    if (size > 4e6) { parts.push(new Blob(chunk)); chunk = []; size = 0; }
+  };
+  add({ format: 'second-brain-backup', v: 2, exportedAt: new Date().toISOString(), keyring: state.keyring });
+  for (const r of await records.all()) if (!r.deleted) add({ r: { id: r.id, env: r.env } });
+  for (const m of await files.list()) {
+    if (m.deleted) continue;
+    const f = await files.get(m.id);
+    if (f) add({ f: { id: f.id, k: f.k, type: f.type, data: bytesToB64(f.data) } });
+  }
+  parts.push(new Blob(chunk));
+  return new Blob(parts, { type: 'application/json' });
 }
 
-export async function restoreBackup(text, passphrase) {
-  let data;
-  try { data = JSON.parse(text); } catch { throw new Error('That file isn’t a Second brain backup.'); }
-  if (data?.format !== 'second-brain-backup' || !data.keyring?.main) throw new Error('That file isn’t a Second brain backup.');
-  await C.unwrapKey(data.keyring.main, passphrase); // verify before writing anything (adoptKeyring checks again)
-  await records.putMany(data.records.map((r) => ({ id: r.id, env: r.env, rev: 1, dirty: true, deleted: false, remoteSha: null })));
-  await files.putMany(data.files.map((f) => ({ id: f.id, k: f.k, type: f.type, data: b64ToBytes(f.data), rev: 1, dirty: true, deleted: false, remoteSha: null })));
-  await adoptKeyring(data.keyring, passphrase);
+// Each line of a file, read a piece at a time.
+async function eachLine(blob, fn) {
+  if (!blob.stream || typeof TextDecoderStream === 'undefined') {
+    for (const line of (await blob.text()).split('\n')) if (line.trim()) await fn(line);
+    return;
+  }
+  const reader = blob.stream().pipeThrough(new TextDecoderStream()).getReader();
+  let buf = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (value) buf += value;
+    let from = 0;
+    let i;
+    while ((i = buf.indexOf('\n', from)) >= 0) {
+      const line = buf.slice(from, i);
+      from = i + 1;
+      if (line.trim()) await fn(line);
+    }
+    buf = buf.slice(from);
+    if (done) break;
+  }
+  if (buf.trim()) await fn(buf);
+}
+
+// Restore a backup file (or its text) onto this device. Nothing is written
+// until the passphrase has opened its lock file.
+export async function restoreBackup(source, passphrase) {
+  const blob = typeof source === 'string' ? new Blob([source]) : source;
+  const notBackup = () => new Error('That file isn’t a Second brain backup.');
+  const rec = (r) => ({ id: r.id, env: r.env, rev: 1, dirty: true, deleted: false, remoteSha: null });
+  const file = (f) => ({ id: f.id, k: f.k, type: f.type, data: b64ToBytes(f.data), rev: 1, dirty: true, deleted: false, remoteSha: null });
+  let head = null;
+  const recs = [];
+  const fls = [];
+  let bytes = 0;
+  const write = async () => {
+    if (recs.length) await records.putMany(recs.splice(0));
+    if (fls.length) await files.putMany(fls.splice(0));
+    bytes = 0;
+  };
+  await eachLine(blob, async (line) => {
+    let x;
+    try { x = JSON.parse(line); } catch { throw notBackup(); }
+    if (!head) {
+      if (x?.format !== 'second-brain-backup' || !x.keyring?.main) throw notBackup();
+      await C.unwrapKey(x.keyring.main, passphrase); // verify before writing anything (adoptKeyring checks again)
+      head = x;
+      if (Array.isArray(x.records)) { // v1: everything in one object
+        await records.putMany(x.records.map(rec));
+        await files.putMany((x.files || []).map(file));
+      }
+      return;
+    }
+    if (x.r) recs.push(rec(x.r));
+    if (x.f) { fls.push(file(x.f)); bytes += x.f.data.length; }
+    if (bytes > 8e6 || recs.length >= 500 || fls.length >= 200) await write();
+  });
+  if (!head) throw notBackup();
+  await write();
+  await adoptKeyring(head.keyring, passphrase);
   await meta.set('keyringDirty', true);
 }
 

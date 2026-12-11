@@ -15,6 +15,7 @@ import { PENS, HL, HL_COLORS, INK_COLORS, darkInk } from '../editor/inkdraw.js';
 import { isDarkUI } from '../theme.js';
 import * as B from '../boarddraw.js';
 import { TEXT_SIZE } from '../fonts.js';
+import { writingIn } from '../sync.js';
 
 const TOOLS = [
   { id: 'select', icon: 'select', name: 'Select and move', key: 'v' },
@@ -41,6 +42,7 @@ const MAXZ = 4;
 
 export function mount(el, params, ctx) {
   let id = params.id;
+  writingIn(id, true); // changes go up every few minutes while it's open (sync.js)
   let pageId = null;
   let data = null;
   let createdHere = false;
@@ -1691,6 +1693,8 @@ export function mount(el, params, ctx) {
     update(p) {
       if (p.id === id) return;
       flush();
+      writingIn(id, false);
+      writingIn(p.id, true);
       id = p.id;
       params = p;
       sel.clear();
@@ -1714,6 +1718,7 @@ export function mount(el, params, ctx) {
     },
     destroy() {
       destroyed = true;
+      writingIn(id, false);
       document.removeEventListener('paste', onPaste, true);
       window.removeEventListener('resize', onResize);
       window.removeEventListener('sb-theme', onThemeChange);

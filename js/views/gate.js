@@ -1,6 +1,6 @@
 // First run (create / join / restore) and the unlock screen.
 
-import { html, $, fmtDate, fmtTime, readFileText } from '../util.js';
+import { html, $, fmtDate, fmtTime } from '../util.js';
 import { meta } from '../db.js';
 import * as V from '../vault.js';
 import { passphraseStrength } from '../crypto.js';
@@ -284,7 +284,7 @@ function restore(box, go) {
     btn.disabled = true;
     btn.textContent = 'Restoring…';
     try {
-      await V.restoreBackup(await readFileText(file), pass);
+      await V.restoreBackup(file, pass); // read a piece at a time
     } catch (ex) {
       err.textContent = ex.code === 'WRONG_PASSPHRASE' ? 'That passphrase doesn’t open this backup.' : ex.message;
       err.hidden = false;

@@ -11,7 +11,7 @@
 // browser's 10-minute copy, and background refreshes mixed newer files into
 // the running version's cache.
 
-const VERSION = 'sb-v30.2';
+const VERSION = 'sb-v30.3';
 // The big libraries and AI models keep their own caches across app updates
 // (downloading them again each time would be slow). When a file in
 // vendor/tesseract, vendor/pdfjs, pdf-lib, vendor/models, vendor/ort or the

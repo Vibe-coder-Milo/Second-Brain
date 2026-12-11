@@ -18,8 +18,8 @@ ask for it by name.
 ## Where things stand (3 Dec 2026)
 
 - Live app: https://vibe-coder-milo.github.io/Second-Brain/
-- Version: service worker `sb-v30.2` on `main` (10 Dec 2026: independent review; fixes 1 to 5 and 8 built, 6, 7 and 9 to 12 still open, listed under `sb-v30.2` in `CLAUDE.md`).
-- Tests: about 97 runs in Chromium (`cd tests && ./runall.sh`, about 30
+- Version: service worker `sb-v30.3` on `main` (11 Dec 2026: performance and long-term review; items 1 to 4 built, ideas listed under `sb-v30.3` in `CLAUDE.md`).
+- Tests: about 98 runs in Chromium (`cd tests && ./runall.sh`, about 30
   minutes) plus a set in Safari's engine (`./runall.sh --webkit`).
 - Everything the owner asked for so far is built. The list, by date, is in
   `CLAUDE.md` under "Requests from the owner".

@@ -145,6 +145,10 @@ function startUnlocked() {
   startAutoSync();
   runOcrQueue().catch(() => {});
   startAutoLock();
+  // Ask the device to keep this app's storage (your notes) when it runs short
+  // of space; without asking, a browser may clear it. Asked at each unlock
+  // until granted (Safari decides by how the app is used; no question shown).
+  navigator.storage?.persisted?.().then((yes) => yes || navigator.storage.persist()).catch(() => {});
   // Recently deleted: clear out what has been there 30 days (now, and twice a day).
   setTimeout(() => V.purgeBin().catch(() => {}), 3000);
   setInterval(() => V.purgeBin().catch(() => {}), 12 * 3600 * 1000);

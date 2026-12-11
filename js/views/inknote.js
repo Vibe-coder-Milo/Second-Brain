@@ -24,6 +24,7 @@ import { BOX_FONT, BOX_SIZE, TEXT_SIZE } from '../fonts.js';
 import { resolve as docSectionsOf } from '../docsections.js';
 import { fileKind, fileTitle, warningText, PAGE_ACCEPT } from '../docintake.js';
 import { imagesIn, isTypingTarget, readClipboardImages } from '../clipimages.js';
+import { writingIn } from '../sync.js';
 
 const activeLayers = new Map(); // note id -> the layer you're writing on (this session)
 
@@ -1518,6 +1519,7 @@ export function mount(el, params, ctx) {
     }, 250);
   };
   document.addEventListener('visibilitychange', onBack);
+  writingIn(id, true); // its pages go up every few minutes while it's open (sync.js)
   // Dark mode on or off: the swatches show colours as they'll look on the page.
   const onThemeChange = () => { drawTools(); zoom?.render(); };
   window.addEventListener('sb-theme', onThemeChange);
@@ -1528,6 +1530,8 @@ export function mount(el, params, ctx) {
       flush();
       surface?.destroy();
       surface = null;
+      writingIn(id, false);
+      writingIn(p.id, true);
       id = p.id;
       params = p;
       pageIdx = 0;
@@ -1590,6 +1594,7 @@ export function mount(el, params, ctx) {
       surface = null;
       document.body.classList.remove('inking', 'editing');
       leaveNote();
+      writingIn(id, false);
     },
   };
 }
