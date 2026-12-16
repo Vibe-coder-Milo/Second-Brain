@@ -2,7 +2,7 @@
 // of them, such as Notability's export), pick a notebook, and each file
 // becomes a handwritten note there.
 
-import { html, raw, toast } from '../util.js';
+import { html, raw, toast, plainError } from '../util.js';
 import { state } from '../vault.js';
 import { openSheet } from '../ui.js';
 import { icons } from '../icons.js';
@@ -42,7 +42,7 @@ export function importSheet({ files = null, notebook = null, section = null, ctx
       try {
         const B = await import('../bulkimport.js');
         items = await B.collect(list);
-      } catch (e) { items = []; toast(e.message || 'Couldn’t read those files.'); }
+      } catch (e) { items = []; toast(plainError(e, 'Couldn’t read those files.')); }
       draw();
     };
 
@@ -121,7 +121,7 @@ export function importSheet({ files = null, notebook = null, section = null, ctx
           },
         });
       } catch (e) {
-        res = { notes: 0, pages: 0, failed: [{ name: '', why: e.message || 'Something went wrong.' }] };
+        res = { notes: 0, pages: 0, failed: [{ name: '', why: plainError(e, 'Something went wrong.') }] };
       }
       running = false;
       lock?.release?.().catch(() => {});

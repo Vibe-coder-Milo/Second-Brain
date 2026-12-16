@@ -3,7 +3,7 @@
 // keeps a small description of it, including when each stretch was recorded so
 // handwriting can be replayed in step with the audio.
 
-import { html, raw, uid, toast } from './util.js';
+import { html, raw, uid, toast, plainError } from './util.js';
 import * as V from './vault.js';
 import { icons } from './icons.js';
 
@@ -152,7 +152,7 @@ export function startRecording({ sealed = false, label = 'Recording' } = {}) {
         const fileId = await V.addFile(new Uint8Array(await blob.arrayBuffer()), { sealed, type });
         resolveDone({ id: uid('r'), fileId, mime: type, start: startedAt, dur: Math.round(audioPos * 10) / 10, segs, size: blob.size, transcript: null });
       } catch (e) {
-        toast(e.message || 'Couldn’t save the recording.');
+        toast(plainError(e, 'Couldn’t save the recording.'));
         resolveDone(null);
       }
     };

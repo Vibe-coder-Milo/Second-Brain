@@ -46,11 +46,11 @@ def steps(page):
       return {{ top, bottom }}; }})()""")
     print('pdf drawn on a taller page: dark pixels top/bottom', st); assert st['top'] > 50 and st['bottom'] == 0
     # 3. Turning pages: keys.
-    start_pg = int(sub().split('page ')[1].split(' of')[0])
+    start_pg = int(sub().lower().split('page ')[1].split(' of')[0])
     page.keyboard.press('PageDown'); page.wait_for_timeout(400)
-    after_key = int(sub().split('page ')[1].split(' of')[0])
+    after_key = int(sub().lower().split('page ')[1].split(' of')[0])
     page.keyboard.press('ArrowLeft'); page.wait_for_timeout(400)
-    back_key = int(sub().split('page ')[1].split(' of')[0])
+    back_key = int(sub().lower().split('page ')[1].split(' of')[0])
     print('keys: start', start_pg, 'PageDown ->', after_key, 'ArrowLeft ->', back_key)
     assert after_key == start_pg + 1 and back_key == start_pg
     # Scroll on past the end of the page for the next one.
@@ -58,7 +58,7 @@ def steps(page):
     page.mouse.move(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
     for _ in range(40): page.mouse.wheel(0, 300); page.wait_for_timeout(25)
     page.wait_for_timeout(500)
-    after_wheel = int(sub().split('page ')[1].split(' of')[0])
+    after_wheel = int(sub().lower().split('page ')[1].split(' of')[0])
     print('scrolled on past the end ->', after_wheel); assert after_wheel == start_pg + 1
     # Hint under the page.
     hint = page.locator('.pg-hint')
@@ -66,14 +66,14 @@ def steps(page):
     # 4. Flip through the lot: decoded pages kept stays small.
     for _ in range(pages + 2): page.keyboard.press('PageDown'); page.wait_for_timeout(140)
     kept = J("import('./js/editor/inkdraw.js').then(D => D.cachedImageCount())")
-    last = int(sub().split('page ')[1].split(' of')[0])
+    last = int(sub().lower().split('page ')[1].split(' of')[0])
     print('at page', last, 'decoded pages kept', kept); assert last == pages and kept <= 9
     page.keyboard.press('PageUp'); page.keyboard.press('PageUp'); page.wait_for_timeout(500)
-    here = int(sub().split('page ')[1].split(' of')[0])
+    here = int(sub().lower().split('page ')[1].split(' of')[0])
     # 5. Reopens at the page you were on.
     page.goto(BASE + '#/today'); page.wait_for_timeout(300)
     page.goto(BASE + f'#/note/{nid}'); page.wait_for_selector('.ink-page canvas.ink-main'); page.wait_for_timeout(500)
-    again = int(sub().split('page ')[1].split(' of')[0])
+    again = int(sub().lower().split('page ')[1].split(' of')[0])
     print('left on page', here, 'reopened on', again); assert again == here
     # 6. Page label opens the pages sheet; thumbnails come in as they scroll into view.
     page.locator('[data-pg=all]').click(); page.wait_for_selector('.page-thumb')

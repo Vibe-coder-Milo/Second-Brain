@@ -135,6 +135,33 @@ export async function plan(notes, { allowNew = true } = {}) {
   return out;
 }
 
+// The region a new notebook's name fits, or null: like filing a note, by
+// meaning when search by meaning is on (the best region wins; a name is too
+// short for the note thresholds), else by keywords or the region's own name.
+export async function regionForName(name) {
+  const text = String(name || '').trim();
+  const regions = state.config.regions;
+  if (text.length < 3 || !regions.length) return null;
+  const w = ` ${text.toLowerCase().replace(/[^a-z0-9&/\- ]+/g, ' ')} `;
+  const kw = (r) => hits(w, r.keywords) * 0.04 + (w.includes(` ${r.name.toLowerCase()} `) ? 0.05 : 0);
+  let best = null;
+  const S = await import('./semantic.js');
+  if (S.semanticOn()) {
+    try {
+      const [v] = await vecFor([text]);
+      for (const r of regions) {
+        const vs = await vecFor(examplesFor(r));
+        const sc = vs.map((e) => dot(v, e)).sort((a, b) => b - a);
+        const s = 0.6 * sc[0] + 0.4 * (sc[1] ?? sc[0]) + kw(r);
+        if (!best || s > best.s) best = { r, s };
+      }
+      return best && best.s >= 0.15 ? best.r : null;
+    } catch { /* fall back to words */ }
+  }
+  for (const r of regions) { const s = kw(r); if (s > 0 && (!best || s > best.s)) best = { r, s }; }
+  return best?.r || null;
+}
+
 // ---- Doing it ----------------------------------------------------------------------
 
 const LOG_MAX = 40;

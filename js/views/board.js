@@ -2,7 +2,7 @@
 // photos, arrows and pen on a board you can pan and zoom. Everything on it is
 // saved in one encrypted page file, like a handwritten page.
 
-import { html, raw, $, uid, toast, debounce, isWide, fmtDate, downloadBlob } from '../util.js';
+import { html, raw, $, uid, toast, debounce, isWide, fmtDate, downloadBlob, plainError } from '../util.js';
 import * as V from '../vault.js';
 import { state } from '../vault.js';
 import { newNote, newPage, displayTitle } from '../model.js';
@@ -103,7 +103,7 @@ export function mount(el, params, ctx) {
 
   async function start() {
     if (id === 'new') {
-      try { await create(); } catch (e) { el.innerHTML = `${html`<div class="page"><p class="error">${e.message}</p></div>`}`; return; }
+      try { await create(); } catch (e) { el.innerHTML = `${html`<div class="page"><p class="error">${plainError(e)}</p></div>`}`; return; }
     }
     const n = note();
     if (!n) {
@@ -119,7 +119,7 @@ export function mount(el, params, ctx) {
     try {
       data = clone(await V.loadPage(pageId));
     } catch (e) {
-      el.innerHTML = `${html`<div class="page"><div class="empty"><p class="serif">This board is sealed</p><p style="margin:0">${e.message}</p><button type="button" class="btn" data-unlock>Unlock sealed notes</button></div></div>`}`;
+      el.innerHTML = `${html`<div class="page"><div class="empty"><p class="serif">This board is sealed</p><p style="margin:0">${plainError(e)}</p><button type="button" class="btn" data-unlock>Unlock sealed notes</button></div></div>`}`;
       el.querySelector('[data-unlock]').onclick = async () => { const ok = await passphraseSheet({ title: 'Unlock sealed notes', confirmLabel: 'Unlock', check: (p) => V.unlockSealed(p) }); if (ok) start(); };
       return;
     }
@@ -677,7 +677,7 @@ export function mount(el, params, ctx) {
         const cur = note();
         const body = B.boardSummary(snapshot, boxOf);
         if (cur) await V.saveNote({ ...cur, body });
-      } catch (e) { toast(e.message || 'Couldn’t save this board.'); }
+      } catch (e) { toast(plainError(e, 'Couldn’t save this board.')); }
     });
     return saving;
   }
@@ -724,7 +724,7 @@ export function mount(el, params, ctx) {
         if (first) { checkpoint(); first = false; }
         const p = at ? { x: at[0] - w / 2 + i * 24, y: at[1] - h / 2 + i * 24 } : placeAt(w, h);
         add({ type: 'image', fileId, ...p, w, h });
-      } catch (e) { toast(e.message || 'Couldn’t add that photo.'); }
+      } catch (e) { toast(plainError(e, 'Couldn’t add that photo.')); }
     }
     if (!first) { setTool('select'); changed(); reveal(selBox()); }
   }
@@ -1653,7 +1653,7 @@ export function mount(el, params, ctx) {
       const sealed = act === 'seal';
       if (V.sealedState() === 'none') { toast('Set up sealed notes in Settings first.'); return; }
       if (V.sealedState() === 'locked') { const ok = await passphraseSheet({ title: 'Unlock sealed notes', confirmLabel: 'Unlock', check: (p) => V.unlockSealed(p) }); if (!ok) return; }
-      try { await V.setSealed(n.id, sealed); toast(sealed ? 'Sealed' : 'Unsealed'); } catch (e) { toast(e.message); }
+      try { await V.setSealed(n.id, sealed); toast(sealed ? 'Sealed' : 'Unsealed'); } catch (e) { toast(plainError(e)); }
     }
     if (act === 'delete') {
       const ok = await confirmSheet({ title: 'Delete this board?', body: 'The notes on it stay; the board goes to Recently deleted for 30 days, on all your devices, so you can put it back.', confirm: 'Delete', danger: true });

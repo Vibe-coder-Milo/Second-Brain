@@ -2,7 +2,7 @@
 
 import { html, esc, raw, $ } from './util.js';
 import { state } from './vault.js';
-import { displayTitle, regionColors, searchNotes, LABEL_COLORS } from './model.js';
+import { displayTitle, regionColors, searchNotes, LABEL_COLORS, newNote } from './model.js';
 import { icons } from './icons.js';
 import { PACKS, POSTIT_COLORS, TAPE, stickerDef, stickerSVG, labelDef } from './stickers.js';
 import * as V from './vault.js';
@@ -407,4 +407,22 @@ export function stickerDrawer({ tab = 'postits', allowTape = true, allowPostits 
     drawTabs();
     drawBody();
   });
+}
+
+// A [[link]] was tapped. Opens the note with that name; if there isn't one
+// yet, offers to make it (in the same place as the note the link is in,
+// linked to it), like Obsidian does. `from` is that note, or null.
+export async function openLinkedTitle(title, from, navigate) {
+  const name = String(title || '').trim();
+  const hit = [...state.notes.values()].find((x) => displayTitle(x).toLowerCase() === name.toLowerCase());
+  if (hit) { navigate(`#/note/${hit.id}`); return; }
+  if (!name) return;
+  const ok = await confirmSheet({ title: `No note called “${name}” yet`, body: 'Make it now? It goes where this note is, linked to it.', confirm: 'Make the note' });
+  if (!ok) return;
+  const n = await V.saveNote(newNote({
+    title: name, titleAuto: false, region: from?.daily ? null : from?.region || null, inbox: from ? (from.daily ? true : !!from.inbox) : true,
+    notebook: from?.notebook || null, section: from?.section || null, sealed: !!from?.sealed,
+  }));
+  if (from?.id && state.notes.has(from.id)) await V.linkNotes(from.id, n.id);
+  navigate(`#/note/${n.id}`);
 }

@@ -1,7 +1,7 @@
 // Version history. Every sync is a commit in your private repo, so each note
 // (and each handwritten page) has a list of versions, decrypted here.
 
-import { html, raw, $, toast, fmtDate, fmtTime, copyText } from '../util.js';
+import { html, raw, $, toast, fmtDate, fmtTime, copyText, plainError } from '../util.js';
 import * as V from '../vault.js';
 import { state } from '../vault.js';
 import { displayTitle, labelMap } from '../model.js';
@@ -231,7 +231,7 @@ export async function openHistory(n, ctx, { page = null } = {}) {
       }
       toast('Restored');
       s.close();
-    } catch (e) { toast(e.message || 'Couldn’t restore.'); }
+    } catch (e) { toast(plainError(e, 'Couldn’t restore.')); }
   }
 
   await loadMore();

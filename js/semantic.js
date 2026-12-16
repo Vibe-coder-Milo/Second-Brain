@@ -4,6 +4,7 @@
 // share no words. Vectors are cached encrypted in this device's storage (sealed
 // notes only in memory) and never synced or sent anywhere.
 
+import { plainError } from './util.js';
 import { state } from './vault.js';
 import * as C from './crypto.js';
 import { local } from './db.js';
@@ -156,7 +157,7 @@ export async function buildIndex() {
       tell();
     } catch (e) {
       semState.building = false;
-      semState.error = e.message || 'Search by meaning stopped.';
+      semState.error = plainError(e, 'Search by meaning stopped.');
       tell();
       throw e;
     } finally {

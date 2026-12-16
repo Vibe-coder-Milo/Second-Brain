@@ -8,7 +8,7 @@
 import * as V from './vault.js';
 import { state } from './vault.js';
 import { newNote } from './model.js';
-import { uid, fmtDate } from './util.js';
+import { uid, fmtDate, plainError } from './util.js';
 import { refreshInkSummary } from './notework.js';
 import { fileKind, readFile, fileTitle } from './docintake.js';
 
@@ -124,7 +124,7 @@ export async function importAll(items, { notebookId, sectionId, onProgress, stop
       res.warnings.push(...(r.warnings || []));
     } catch (e) {
       if (e.message === 'Stopped.') break;
-      res.failed.push({ name: it.name, why: e.message || 'Couldn’t read it.' });
+      res.failed.push({ name: it.name, why: plainError(e, 'Couldn’t read it.') });
     }
   }
   return res;

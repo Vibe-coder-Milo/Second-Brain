@@ -1,7 +1,7 @@
 // The organiser's review: where it would put each note, new regions it would
 // add, tick or untick, then file. Opened from the map and the inbox.
 
-import { html, raw, toast, fmtAgo } from '../util.js';
+import { html, raw, toast, fmtAgo, plainError } from '../util.js';
 import { state } from '../vault.js';
 import { openSheet } from '../ui.js';
 import { regionColors, displayTitle, PALETTE } from '../model.js';
@@ -20,7 +20,7 @@ export async function organiseSheet({ everything = false } = {}) {
     body.innerHTML = `${html`<p class="status-line">${icons.spinner({ size: 18 })}Reading your notes on this device…</p>`}`;
     const pool = [...state.notes.values()].filter((n) => !n.notebook && (n.inbox || all));
     let plans;
-    try { plans = await O.plan(pool); } catch (e) { body.innerHTML = `${html`<p class="error">${e.message || 'The organiser stopped.'}</p>`}`; return; }
+    try { plans = await O.plan(pool); } catch (e) { body.innerHTML = `${html`<p class="error">${plainError(e, 'The organiser stopped.')}</p>`}`; return; }
     const inboxLeft = pool.filter((n) => n.inbox && !plans.some((p) => p.note.id === n.id)).length;
     // Group by where the notes go; new regions first.
     const groups = new Map();

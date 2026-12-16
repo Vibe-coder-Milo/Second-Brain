@@ -2,7 +2,7 @@
 // handwritten notes hand over to the handwriting screen. A typed note can show
 // as one endless page or as A4 pages (editor/pages.js), chosen per note.
 
-import { html, raw, $, fmtDate, fmtTime, toast, debounce, isWide, downloadText, keepRecent } from '../util.js';
+import { html, raw, $, fmtDate, fmtTime, toast, debounce, isWide, downloadText, keepRecent, plainError } from '../util.js';
 import * as V from '../vault.js';
 import { state } from '../vault.js';
 import { isDarkUI, applyTextDefaults } from '../theme.js';
@@ -10,7 +10,7 @@ import { newNote, displayTitle, kindName, PAPER_COLORS, textFor, regionColors, t
 import { docOutline, docLabels, docPlainText } from '../doc.js';
 import { compressImage } from '../images.js';
 import { rerunOcr } from '../ocr.js';
-import { openSheet, popover, confirmSheet, menuSheet, notePicker, regionPicker, passphraseSheet, datePicker, labelPicker, labelChipHtml } from '../ui.js';
+import { openSheet, popover, confirmSheet, menuSheet, notePicker, regionPicker, passphraseSheet, datePicker, labelPicker, labelChipHtml, openLinkedTitle } from '../ui.js';
 import { icons } from '../icons.js';
 import { focusButtonHtml, toggleFocus, enterNote, leaveNote } from '../focus.js';
 import { imagesIn, isTypingTarget } from '../clipimages.js';
@@ -341,7 +341,7 @@ function mountTyped(el, params, ctx) {
     const cur = state.notes.get(id);
     if (!cur) return;
     await V.saveNote({ ...cur, ...fields });
-    setSave('Saved on this device');
+    setSave('Saved');
   }
 
   // ---------- Properties (when its notebook section is a table) ----------
@@ -472,11 +472,7 @@ function mountTyped(el, params, ctx) {
       font: n.font,
       placeholder: n.files.length ? 'Add your own words' : 'Write, or type / for headings, lists, labels and more',
       onChange: () => markDirty(),
-      onOpenLink: (title) => {
-        const target = [...state.notes.values()].find((x) => displayTitle(x).toLowerCase() === title.toLowerCase());
-        if (target) ctx.navigate(`#/note/${target.id}`);
-        else toast(`No note called “${title}” yet`);
-      },
+      onOpenLink: (title) => openLinkedTitle(title, note(), ctx.navigate),
       pickLabel: (cb) => labelPicker(host, { title: 'Callout label' }).then(cb),
       pickDate: (cur, cb) => datePicker(host, cur).then((d) => cb(d === undefined ? undefined : d)),
       images: { sealed: () => !!note()?.sealed },
@@ -882,8 +878,8 @@ function mountTyped(el, params, ctx) {
         id = saved.id;
         draft = null;
         ctx.navigate(`#/note/${saved.id}`, { replace: true, silent: true });
-        setSave('Saved on this device');
-      } catch (e) { setSave(e.message); }
+        setSave('Saved');
+      } catch (e) { saveFailed(e); }
       return;
     }
     const cur = state.notes.get(id);
@@ -896,7 +892,7 @@ function mountTyped(el, params, ctx) {
         bringIn(cur);
         // A new title typed here still counts.
         if (title !== cur.title && document.activeElement === $('#n-title', el)) {
-          try { guard.mark(await V.saveNote({ ...cur, title, titleAuto: !title }), editor.getJSON()); } catch (e) { setSave(e.message); }
+          try { guard.mark(await V.saveNote({ ...cur, title, titleAuto: !title }), editor.getJSON()); } catch (e) { saveFailed(e); }
         }
         return;
       }
@@ -904,14 +900,14 @@ function mountTyped(el, params, ctx) {
       try {
         await V.saveConflictCopy(cur);
         toast('This note was also changed on another device. That version is in your inbox as a conflict copy.');
-      } catch (e) { setSave(e.message); return; }
+      } catch (e) { saveFailed(e); return; }
     }
-    if (cur.body === body && cur.title === title && JSON.stringify(cur.doc) === JSON.stringify(doc)) { guard.mark(cur, doc); setSave('Saved on this device'); return; }
+    if (cur.body === body && cur.title === title && JSON.stringify(cur.doc) === JSON.stringify(doc)) { guard.mark(cur, doc); setSave('Saved'); return; }
     try {
       const saved = await V.saveNote({ ...cur, doc, body, title, titleAuto: !title });
       guard.mark(saved, doc);
-      setSave('Saved on this device');
-    } catch (e) { setSave(e.message); }
+      setSave('Saved');
+    } catch (e) { saveFailed(e); }
   }
 
   // Show the stored version of the note in the editor (it changed elsewhere and
@@ -924,6 +920,12 @@ function mountTyped(el, params, ctx) {
     if (t && document.activeElement !== t && !n.titleAuto && t.value !== n.title) t.value = n.title;
   }
 
+  // A save that failed: a short word at the top, the reason in a message
+  // (a full device says so). The next change tries again.
+  function saveFailed(e) {
+    setSave('Not saved');
+    toast(plainError(e, 'Couldn’t save this note. Your next change tries again.'));
+  }
   function setSave(t) {
     saveState = t;
     const s = $('#n-save', el);
@@ -954,7 +956,7 @@ function mountTyped(el, params, ctx) {
       await V.setSealed(id, sealed);
       toast(sealed ? 'Sealed' : 'Unsealed');
       return true;
-    } catch (e) { toast(e.message); return false; }
+    } catch (e) { toast(plainError(e)); return false; }
   }
 
   async function moveToNotebook() {

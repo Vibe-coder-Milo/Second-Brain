@@ -1,7 +1,7 @@
 // Notebooks: the shelf, a notebook's sections and sub-notes, the cover library
 // and the new-notebook screen. On iPad the open note sits beside the notebook.
 
-import { html, raw, $, toast, isWide, debounce, uid } from '../util.js';
+import { html, raw, $, toast, isWide, debounce, uid, plainError } from '../util.js';
 import * as V from '../vault.js';
 import { state, notesIn } from '../vault.js';
 import { newNotebook, regionColors, displayTitle, PAPERS, PAPER_COLORS } from '../model.js';
@@ -72,7 +72,7 @@ export function mount(el, params, ctx) {
       </ul>
       ${state.hiddenSealed && V.sealedState() === 'locked' ? html`<p class="hint">Sealed notebooks are hidden. <button type="button" class="link-btn" data-action="toggle-sealed">Open sealed notes</button></p>` : ''}
       ${!all.length ? html`<p class="hint">A notebook holds handwritten pages and typed notes, split into sections, with sub-notes inside notes. Each notebook lives in a region, so its notes join that part of your map.</p>` : ''}
-      <p class="hint">Coming from Notability or GoodNotes? <button type="button" class="link-btn" data-import2>Bring in your notes as PDFs</button>, many at once.</p>
+      <p class="hint">Coming from Notability or GoodNotes? <button type="button" class="link-btn" data-import2>Bring in your notes</button>, many at once: PDFs, Word, PowerPoint or pictures.</p>
     </div>`}`;
     el.querySelectorAll('[data-new]').forEach((b) => { b.onclick = async () => { const nb = await notebookSheet(); if (nb) ctx.navigate(`#/notebook/${nb.id}`); }; });
     el.querySelectorAll('[data-r]').forEach((b) => { b.onclick = () => { region = b.dataset.r; draw(); }; });
@@ -384,7 +384,7 @@ export function mountNotebook(el, params, ctx) {
     }
     if (act === 'seal' || act === 'unseal') {
       if (!(await ensureSealedOpen(ctx))) return;
-      try { await V.setNotebookSealed(id, act === 'seal'); toast(act === 'seal' ? 'Notebook sealed' : 'Notebook unsealed'); } catch (e) { toast(e.message); }
+      try { await V.setNotebookSealed(id, act === 'seal'); toast(act === 'seal' ? 'Notebook sealed' : 'Notebook unsealed'); } catch (e) { toast(plainError(e)); }
     }
     if (act === 'delete') {
       const n = notesIn(id).length;
@@ -494,7 +494,8 @@ export function notebookSheet(existing = null) {
           <div class="row2">
             <div class="field"><label for="nbs-region">Region</label><select id="nbs-region">
               ${regions.map((r) => html`<option value="${r.id}" ${d.region === r.id ? raw('selected') : ''}>${r.name}</option>`)}
-              <option value="" ${!d.region ? raw('selected') : ''}>No region (inbox)</option></select></div>
+              <option value="" ${!d.region ? raw('selected') : ''}>No region (inbox)</option></select>
+              ${existing ? '' : html`<p class="hint" id="nbs-guess" hidden>Picked from the name</p>`}</div>
             <div class="field"><label for="nbs-paper">Paper</label><select id="nbs-paper">
               ${PAPERS.map((p) => html`<option value="${p.id}" ${d.paper === p.id ? raw('selected') : ''}>${p.name}</option>`)}</select></div>
           </div>
@@ -580,6 +581,21 @@ export function notebookSheet(existing = null) {
       };
     });
     name.addEventListener('input', preview);
+    // A new notebook's region follows its name (the organiser's guess) until
+    // the owner picks one themselves.
+    if (!existing) {
+      const sel = $('#nbs-region', s.el);
+      let picked = false, asked = 0;
+      sel.addEventListener('change', () => { picked = true; $('#nbs-guess', s.el).hidden = true; });
+      name.addEventListener('input', debounce(async () => {
+        const my = ++asked;
+        let r = null;
+        try { r = await (await import('../organiser.js')).regionForName(name.value); } catch { /* keep it as it is */ }
+        if (picked || my !== asked || !r || !s.el.isConnected) return;
+        sel.value = r.id;
+        $('#nbs-guess', s.el).hidden = false;
+      }, 500));
+    }
     s.el.querySelector('[data-cancel]').onclick = () => s.close(null);
     s.el.querySelector('form').onsubmit = async (e) => {
       e.preventDefault();

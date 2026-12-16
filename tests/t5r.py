@@ -22,7 +22,7 @@ def steps(page):
       const pics = slots.map(s => { const c = s.querySelector('.slot-img'); return c && c.width > 0 && !s.querySelector('.slot-paper').hidden; });
       return { n: slots.length, live, pics: pics.map((x, i) => x ? i : -1).filter(i => i >= 0), sub: document.querySelector('#iv-sub').textContent }; })()""")
     st = info(); print('opened:', st)
-    assert st['n'] == 14 and st['live'] == 0 and 'page 1 of 14' in st['sub']
+    assert st['n'] == 14 and st['live'] == 0 and 'page 1 of 14' in st['sub'].lower()
     assert 1 in st['pics'], 'page 2 should have a picture (it is near the screen)'
     page.screenshot(path=f'{OUT}/r-top-{tag}.png')
     # Same width for every page, and the live page lines up with the rest.
@@ -35,7 +35,7 @@ def steps(page):
     J("(() => { const sc = document.querySelector('.ink-scroll'); sc.scrollTop = document.querySelectorAll('.ink-slot')[5].offsetTop - 12; })()")
     page.wait_for_timeout(900)
     st = info(); print('scrolled to page 6:', st)
-    assert st['live'] == 5 and 'page 6 of 14' in st['sub'] and 0 not in st['pics']
+    assert st['live'] == 5 and 'page 6 of 14' in st['sub'].lower() and 0 not in st['pics']
     assert 4 in st['pics'] and 6 in st['pics'] and 0 not in st['pics']
     page.screenshot(path=f'{OUT}/r-mid-{tag}.png')
     # Write on page 7 while page 6 is live: the stroke lands on page 7.

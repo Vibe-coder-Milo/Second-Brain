@@ -1,7 +1,7 @@
 // A handwritten note: pages you write on with Apple Pencil, with text boxes,
 // stickers, post-its, photos and imported PDF pages.
 
-import { html, raw, $, fmtDate, toast, debounce, isWide, uid, copyText, keepRecent } from '../util.js';
+import { html, raw, $, fmtDate, toast, debounce, isWide, uid, copyText, keepRecent, plainError } from '../util.js';
 import { readStrokes, readNote, handOn } from '../handwriting.js';
 import * as V from '../vault.js';
 import { state } from '../vault.js';
@@ -90,7 +90,7 @@ export function mount(el, params, ctx) {
 
   async function start() {
     if (id === 'new') {
-      try { await create(); } catch (e) { el.innerHTML = `${html`<div class="page"><p class="error">${e.message}</p></div>`}`; return; }
+      try { await create(); } catch (e) { el.innerHTML = `${html`<div class="page"><p class="error">${plainError(e)}</p></div>`}`; return; }
     }
     const n = note();
     if (!n) {
@@ -120,6 +120,12 @@ export function mount(el, params, ctx) {
     const sec = nb?.sections.find((s) => s.id === n.section);
     return { nb, sec };
   }
+  // The line under the name: the page first, so it still shows when a phone
+  // cuts the line short ("Page 2 of 14 · Notebook › Section").
+  function subLine(n, i) {
+    const { nb, sec } = crumbs(n);
+    return `Page ${i + 1} of ${n.pages.length}${nb ? ` · ${nb.title}${sec && nb.sections.length > 1 ? ` › ${sec.name}` : ''}` : ''}`;
+  }
 
   function draw() {
     const n = note();
@@ -131,7 +137,7 @@ export function mount(el, params, ctx) {
         <button type="button" class="back" data-act="back">${icons.back()}<span class="hide-sm">${nb ? nb.title : 'Back'}</span></button>
         <div class="ink-title">
           <button type="button" class="ink-name" data-act="rename" aria-label="Rename this note">${displayTitle(n)}</button>
-          <span class="ink-sub" id="iv-sub">${nb ? `${nb.title}${sec && nb.sections.length > 1 ? ` › ${sec.name}` : ''}, ` : ''}page ${pageIdx + 1} of ${n.pages.length}</span>
+          <span class="ink-sub" id="iv-sub">${subLine(n, pageIdx)}</span>
         </div>
         <div class="top-actions">
           <button type="button" class="icon-btn bare show-sm-flex" data-act="undo" aria-label="Undo">${icons.undo()}</button>
@@ -595,7 +601,7 @@ export function mount(el, params, ctx) {
         const a = b.dataset.ins;
         if (a === 'paste-image') {
           p.close();
-          try { const files = await readClipboardImages(); if (files.length) await pasteImages(files); else toast('No picture to paste. Copy a screenshot or picture first.'); } catch (e) { toast(e.message); }
+          try { const files = await readClipboardImages(); if (files.length) await pasteImages(files); else toast('No picture to paste. Copy a screenshot or picture first.'); } catch (e) { toast(plainError(e)); }
           return;
         }
         if (a === 'photo') { pickFile('image/*', async (f) => { try { await surface.insertImage(f); afterPlace(); } catch { toast('Couldn’t add that image.'); } }); p.close(); return; }
@@ -997,13 +1003,12 @@ export function mount(el, params, ctx) {
     } finally { wanting = false; wanted = -1; }
   }
 
-  // "page 3 of 40" under the title, and the page pill while scrolling.
+  // "Page 3 of 40" under the title, and the page pill while scrolling.
   function showWhere(i) {
     const n = note();
     const sub = $('#iv-sub', el);
     if (!sub || !n) return;
-    const { nb, sec } = crumbs(n);
-    sub.textContent = `${nb ? `${nb.title}${sec && nb.sections.length > 1 ? ` › ${sec.name}` : ''}, ` : ''}page ${i + 1} of ${n.pages.length}`;
+    sub.textContent = subLine(n, i);
   }
   let indTimer = null;
   function flashIndicator(i) {
@@ -1297,7 +1302,7 @@ export function mount(el, params, ctx) {
     } catch (e) {
       console.error(e);
       prog.close();
-      toast(e.message || 'Couldn’t read that file.');
+      toast(plainError(e, 'Couldn’t read that file.'));
       return null;
     }
   }
@@ -1321,7 +1326,13 @@ export function mount(el, params, ctx) {
         await V.savePage(job.pageId, job.data, { sealed: n.sealed });
         if (fresh.get(job.pageId) === job.data) fresh.delete(job.pageId);
         await summarise();
-      } catch (e) { toast(e.message || 'Couldn’t save this page.'); }
+      } catch (e) {
+        // Keep it waiting (unless newer writing already is), so the next
+        // change or leaving the note tries again: a full device can be
+        // cleared while the note stays open.
+        if (!pending) pending = job;
+        toast(plainError(e, 'Couldn’t save this page.'));
+      }
     });
     return saving;
   }
@@ -1373,7 +1384,7 @@ export function mount(el, params, ctx) {
         toast('Replaced with text');
       };
     } catch (e) {
-      msg.textContent = e.message || 'Couldn’t read this.';
+      msg.textContent = plainError(e, 'Couldn’t read this.');
     }
   }
 
@@ -1470,7 +1481,7 @@ export function mount(el, params, ctx) {
       const sealed = act === 'seal';
       if (V.sealedState() === 'none') { toast('Set up sealed notes in Settings first.'); return; }
       if (V.sealedState() === 'locked') { const ok = await passphraseSheet({ title: 'Unlock sealed notes', confirmLabel: 'Unlock', check: (p) => V.unlockSealed(p) }); if (!ok) return; }
-      try { await V.setSealed(n.id, sealed); toast(sealed ? 'Sealed' : 'Unsealed'); } catch (e) { toast(e.message); }
+      try { await V.setSealed(n.id, sealed); toast(sealed ? 'Sealed' : 'Unsealed'); } catch (e) { toast(plainError(e)); }
     }
     if (act === 'delete') {
       const ok = await confirmSheet({ title: 'Delete this note?', body: `It goes to Recently deleted for 30 days, with all ${n.pages.length} page${n.pages.length === 1 ? '' : 's'}, on all your devices, so you can put it back.`, confirm: 'Delete', danger: true });

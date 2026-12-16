@@ -107,6 +107,7 @@ let toastTimer;
 export function toast(msg, { ms = 2600 } = {}) {
   const el = document.getElementById('toast');
   if (!el) return;
+  ms = Math.max(ms, Math.min(9000, String(msg || '').length * 55)); // long messages stay long enough to read
   el.textContent = msg;
   el.classList.add('show');
   clearTimeout(toastTimer);
@@ -122,8 +123,25 @@ export function firstLine(text, max = 80) {
   return line.length > max ? line.slice(0, max - 1).trimEnd() + '…' : line;
 }
 
+// A short preview of a note's text for lists (All notes, Inbox, search):
+// the words only, without the Markdown around them (==highlight==, list
+// marks, checkboxes, table lines, links). Due dates read "📅 16 Dec". Lines
+// that don't end a sentence (headings, list items, table rows) are joined
+// with " · " so they don't run into each other.
 export function snippet(text, max = 140) {
-  const t = String(text || '').replace(/[#*_>`\[\]]/g, '').replace(/\s+/g, ' ').trim();
+  const lines = String(text || '').split(/\n+/).map((l) => l
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/📅\s?(\d{4})-(\d{2})-(\d{2})/g, (_, y, m, d) => `📅 ${Number(d)} ${MONTHS[Number(m) - 1] || ''}`)
+    .replace(/^\s*\|?[\s:|-]*-[\s:|-]*\|?\s*$/, '')
+    .replace(/^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]?\]\s*)?/, '')
+    .replace(/^\s*\[[ xX]?\]\s+/, '')
+    .replace(/\s*\|\s*/g, ' ')
+    .replace(/==|~~/g, '')
+    .replace(/[#*_>`\[\]]/g, '')
+    .replace(/\s+/g, ' ').trim()).filter(Boolean);
+  let t = '';
+  for (const l of lines) t += !t ? l : /[.!?:;,…]$/.test(t) ? ` ${l}` : ` · ${l}`;
   return t.length > max ? t.slice(0, max - 1).trimEnd() + '…' : t;
 }
 
@@ -175,4 +193,22 @@ export function readFileText(file) {
     r.onerror = () => rej(r.error);
     r.readAsText(file);
   });
+}
+
+// What to tell the owner when something fails. The app's own messages are
+// already plain and pass through; the browser's (QuotaExceededError, "Failed
+// to fetch", "Cannot read properties of undefined"...) become everyday words,
+// with a clear one for a full device.
+export const OUT_OF_SPACE = 'This device is out of space, so your latest changes aren’t saved yet. Free up some space (on iPad: Settings › General › iPad Storage) and they’ll save when you carry on.';
+const TECH = /\b(undefined|null|NaN|is not a function|is not defined|Cannot read|Cannot set|properties of|Unexpected (token|end)|JSON\.parse|at position|invalid \w+ data|\w+(Error|Exception))\b/i;
+export function plainError(e, fallback = 'That didn’t work. Please try again.') {
+  const name = e?.name || '';
+  const msg = String(typeof e === 'string' ? e : e?.message || '');
+  if (name === 'QuotaExceededError' || /quota|storage is full|no space left|disk is full/i.test(msg)) return OUT_OF_SPACE;
+  if (name === 'AbortError' || /\baborted\b/i.test(msg)) return 'Stopped before it finished.';
+  if (/Failed to fetch|NetworkError|Load failed|network connection was lost|internet connection appears to be offline/i.test(msg)) return 'Couldn’t reach the internet. Try again when you’re online.';
+  if (name === 'NotReadableError') return 'Couldn’t read that file. Try choosing it again.';
+  if (name === 'NotAllowedError') return 'Your device didn’t allow that. Please try again.';
+  if (!msg || (name && name !== 'Error') || TECH.test(msg)) return fallback;
+  return msg;
 }

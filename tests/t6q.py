@@ -65,7 +65,7 @@ def steps(page):
     assert 'lv2' in it[1][3]
     page.screenshot(path=f'{OUT}/q-contents-{tag}.png')
     page.get_by_text('Next steps', exact=True).click(); page.wait_for_timeout(1000)
-    assert 'page 2 of 2' in cur_page(), cur_page()
+    assert 'page 2 of 2' in cur_page().lower(), cur_page()
     open_contents(); it = items()
     assert [i[0] for i in it if i[2]] == ['Next steps'], it
     page.screenshot(path=f'{OUT}/q-here-{tag}.png')

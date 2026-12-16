@@ -1,6 +1,6 @@
 // Settings: sync, security, sealed notes, regions, backup.
 
-import { html, raw, $, fmtAgo, toast, downloadBlob, isoDay, copyText } from '../util.js';
+import { html, raw, $, fmtAgo, toast, downloadBlob, isoDay, copyText, plainError } from '../util.js';
 import * as V from '../vault.js';
 import { state } from '../vault.js';
 import { meta } from '../db.js';
@@ -132,7 +132,7 @@ function bioSetup() {
       <button class="btn btn-ghost btn-block" type="button" data-cancel>Cancel</button>
     </div>`}`, { label: `Unlock with ${B.bioName}`, onClose: () => { opener?.discard(); resolve(done); } });
     const $s = (sel) => s.el.querySelector(sel);
-    const fail = (e) => { $s('#bio-err').textContent = e.message || 'That didn’t work.'; $s('#bio-err').hidden = false; };
+    const fail = (e) => { $s('#bio-err').textContent = plainError(e, 'That didn’t work.'); $s('#bio-err').hidden = false; };
     $s('[data-cancel]').onclick = () => s.close();
     $s('#bio-f').onsubmit = async (e) => {
       e.preventDefault();
@@ -203,7 +203,11 @@ export function mount(main, params, ctx) {
     for (const n of state.notes.values()) if (n.region) counts.set(n.region, (counts.get(n.region) || 0) + 1);
 
     main.innerHTML = `${html`<div class="page settings" style="gap:0">
-      <div class="page-head" style="padding-bottom:18px"><h1 class="page-title">Settings</h1></div>
+      <div class="page-head" style="padding-bottom:12px"><h1 class="page-title">Settings</h1></div>
+      <nav class="chips scroll set-jump" aria-label="Parts of Settings">
+        ${[['s-sync', 'Sync'], ['s-look', 'Look'], ['s-sec', 'Security'], ['s-sealed', 'Sealed notes'], ['s-regions', 'Regions'], ['s-labels', 'Labels'], ['s-ai', 'On-device intelligence'], ['s-backup', 'Backup'], ['s-about', 'This device']]
+          .map(([id, name]) => html`<button type="button" class="chip" data-jump="${id}">${name}</button>`)}
+      </nav>
 
       <section aria-labelledby="s-sync">
         <h2 id="s-sync">Sync with GitHub</h2>
@@ -319,7 +323,7 @@ export function mount(main, params, ctx) {
         <label class="check"><input type="checkbox" id="s-autolink" ${state.device?.autoLink === true ? raw('checked') : ''}> Link notes that are very alike by themselves (you can undo each link in the inbox)</label>
         <label class="check"><input type="checkbox" id="s-org" ${state.device?.organise !== false ? raw('checked') : ''}> Organise new notes on the map by themselves: file each in the region it fits, and add a region (like Property & home) when nothing fits</label>
         <p class="status-line" id="s-sem-status" aria-live="polite"></p>
-        <div class="btn-row"><button type="button" class="btn btn-sm" data-act="sem-rebuild">Rebuild the index</button></div>
+        <div class="btn-row"><button type="button" class="btn btn-sm" data-act="sem-rebuild">Refresh search by meaning</button></div>
         <label class="check"><input type="checkbox" id="s-hand" ${state.device?.readHand !== false ? raw('checked') : ''}> Read my handwriting, so it can be searched</label>
         <p class="hint">Pages are read a few seconds after you stop writing. The text syncs with the note, so each page is only read once.</p>
         <p class="status-line" id="s-hand-status" aria-live="polite"></p>
@@ -348,6 +352,8 @@ export function mount(main, params, ctx) {
 
   function bind() {
     const on = (sel, fn) => main.querySelectorAll(sel).forEach((b) => { b.onclick = (e) => fn(b, e); });
+    // The menu at the top: jump to that part of Settings.
+    on('[data-jump]', (b) => document.getElementById(b.dataset.jump)?.closest('section')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
     const nbox = main.querySelector('#s-notices');
     if (nbox) wireNotices(nbox, { ctx, redraw: draw });
     on('[data-act=sync-now]', async () => { try { await syncNow(); toast('Synced'); } catch (e) { toast(explainError(e)); } draw(); });
@@ -511,7 +517,7 @@ export function mount(main, params, ctx) {
         if (e.target.checked) S.buildSoon(0); else await S.clearIndex();
         paint(S.semState);
       };
-      on('[data-act=sem-rebuild]', async () => { await S.clearIndex(); S.buildSoon(0); toast('Rebuilding'); });
+      on('[data-act=sem-rebuild]', async () => { await S.clearIndex(); S.buildSoon(0); toast('Refreshing search by meaning'); });
     });
     $('#s-hand', main).onchange = async (e) => { await V.updateDevice({ readHand: e.target.checked }); };
     $('#s-org', main).onchange = async (e) => { await V.updateDevice({ organise: e.target.checked }); };
@@ -542,7 +548,7 @@ export function mount(main, params, ctx) {
       try {
         await readAll((i, n) => { if (st.isConnected) st.textContent = `Reading note ${i} of ${n}…`; });
         if (st.isConnected) st.textContent = 'Done. Your handwriting can be searched.';
-      } catch (err) { if (st.isConnected) st.textContent = `Stopped: ${err.message}`; }
+      } catch (err) { if (st.isConnected) st.textContent = `Stopped: ${plainError(err)}`; }
       b.disabled = false;
     });
     on('[data-act=labels]', async () => { const { manageLabels } = await import('./labels.js'); manageLabels(); });

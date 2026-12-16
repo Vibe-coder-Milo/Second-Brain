@@ -1,7 +1,7 @@
 // Review what Claude sent back (sweep results, an answer, inbox sorting) before
 // anything is saved.
 
-import { html, raw, fmtDate, toast } from '../util.js';
+import { html, raw, fmtDate, toast, plainError } from '../util.js';
 import { state, sealedState } from '../vault.js';
 import { regionColors, typeName, titleIndex } from '../model.js';
 import { session, applyReply, describeUpdate } from '../claude.js';
@@ -142,7 +142,7 @@ export function mount(main, params, ctx) {
       else ctx.navigate(r.created + r.rescued ? '#/inbox' : '#/map', { replace: true });
     } catch (e) {
       console.error(e);
-      toast(e.message || 'Couldn’t save everything. Try again.');
+      toast(plainError(e, 'Couldn’t save everything. Try again.'));
       btn.disabled = false;
       btn.textContent = applyLabel();
     }

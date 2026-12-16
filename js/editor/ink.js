@@ -13,6 +13,7 @@ import { onTheme } from '../theme.js';
 import { getStroke } from '../../vendor/freehand.js';
 import { labelDef, POSTIT_COLORS, postitColor, stickerDef } from '../stickers.js';
 import { icons } from '../icons.js';
+import { tooltips } from '../ui.js';
 import { compressImage } from '../images.js';
 
 const r2 = (v) => Math.round(v * 100) / 100;
@@ -27,6 +28,24 @@ let clip = null;
 // ---- Shape recognition ------------------------------------------------------------
 
 function dist(a, b) { return Math.hypot(a[0] - b[0], a[1] - b[1]); }
+// How far the point (px, py) is from the line from (ax, ay) to (bx, by).
+function segDist(px, py, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay;
+  const l = dx * dx + dy * dy;
+  const t = l ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l)) : 0;
+  return Math.hypot(px - ax - t * dx, py - ay - t * dy);
+}
+// A stroke's points with extra ones added so no two are more than `step`
+// apart (pressure in between too): the precise eraser cuts at points.
+function densifyFlat(pts, step) {
+  const out = [pts[0], pts[1], pts[2]];
+  for (let i = 3; i < pts.length; i += 3) {
+    const n = Math.ceil(Math.hypot(pts[i] - pts[i - 3], pts[i + 1] - pts[i - 2]) / step);
+    for (let k = 1; k < n; k++) out.push(pts[i - 3] + (pts[i] - pts[i - 3]) * k / n, pts[i - 2] + (pts[i + 1] - pts[i - 2]) * k / n, pts[i - 1] + (pts[i + 2] - pts[i - 1]) * k / n);
+    out.push(pts[i], pts[i + 1], pts[i + 2]);
+  }
+  return out;
+}
 function perpDist(p, a, b) {
   const L = dist(a, b);
   if (!L) return dist(p, a);
@@ -736,7 +755,7 @@ export class InkSurface {
       this.drawWet();
     } else if (t === 'eraser') {
       this.snapshot();
-      this.drawing = { pointerId: e.pointerId, kind: 'erase', any: false };
+      this.drawing = { pointerId: e.pointerId, kind: 'erase', any: false, prev: [x, y] };
       this.eraseAt(x, y, tool);
     } else if (t === 'lasso') {
       this.drawing = { pointerId: e.pointerId, kind: 'lasso', poly: [[x, y]], t0: Date.now() };
@@ -771,7 +790,18 @@ export class InkSurface {
       this.laserLoop();
     } else if (d.kind === 'erase') {
       const tool = this.opts.getTool();
-      for (const ev of (evs.length ? evs : [e])) { const [x, y] = this.toPage(ev); this.eraseAt(x, y, tool); }
+      // Follow the eraser's whole path, not only the spots the screen
+      // reported: a quick swipe moves further between two reports than the
+      // eraser is wide, and used to jump over lines.
+      const step = Math.max(2, (tool.eraserSize || 14) * 0.3);
+      for (const ev of (evs.length ? evs : [e])) {
+        const [x, y] = this.toPage(ev);
+        const [px, py] = d.prev || [x, y];
+        const n = Math.min(200, Math.ceil(Math.hypot(x - px, y - py) / step));
+        for (let k = 1; k <= n; k++) this.eraseAt(px + (x - px) * k / n, py + (y - py) * k / n, tool);
+        if (!n) this.eraseAt(x, y, tool);
+        d.prev = [x, y];
+      }
     } else if (d.kind === 'lasso') {
       for (const ev of (evs.length ? evs : [e])) d.poly.push(this.toPage(ev));
       this.drawLasso();
@@ -967,20 +997,29 @@ export class InkSurface {
       const b = strokeBox(s);
       if (x < b.x - r || x > b.x + b.w + r || y < b.y - r || y > b.y + b.h + r) { next.push(s); continue; }
       const rr = r + s.s / 2;
-      let hit = false;
-      for (let i = 0; i < s.pts.length; i += 3) if (Math.hypot(s.pts[i] - x, s.pts[i + 1] - y) <= rr) { hit = true; break; }
-      if (!hit) { next.push(s); continue; }
-      changed = true;
-      this.data.tomb.push(s.id);
-      if (!precise) continue;
-      // Keep the parts of the stroke outside the eraser.
-      let seg = [];
-      const flush = () => { if (seg.length >= 6) next.push({ ...s, id: uid('k'), pts: seg }); seg = []; };
+      // Touching a point or the line between two points counts: a straight
+      // or quickly drawn line has few points, far apart.
+      let hit = false, onPoint = false;
       for (let i = 0; i < s.pts.length; i += 3) {
-        if (Math.hypot(s.pts[i] - x, s.pts[i + 1] - y) <= rr) flush();
-        else seg.push(s.pts[i], s.pts[i + 1], s.pts[i + 2]);
+        if (Math.hypot(s.pts[i] - x, s.pts[i + 1] - y) <= rr) { hit = onPoint = true; break; }
+        if (i && segDist(x, y, s.pts[i - 3], s.pts[i - 2], s.pts[i], s.pts[i + 1]) <= rr) hit = true;
+      }
+      if (!hit) { next.push(s); continue; }
+      if (!precise) { changed = true; this.data.tomb.push(s.id); continue; }
+      // Keep the parts of the stroke outside the eraser.
+      const pts = onPoint ? s.pts : densifyFlat(s.pts, rr / 3);
+      const parts = [];
+      let seg = [], cut = false;
+      const flush = () => { if (seg.length >= 6) parts.push({ ...s, id: uid('k'), pts: seg }); seg = []; };
+      for (let i = 0; i < pts.length; i += 3) {
+        if (Math.hypot(pts[i] - x, pts[i + 1] - y) <= rr) { cut = true; flush(); }
+        else seg.push(pts[i], pts[i + 1], pts[i + 2]);
       }
       flush();
+      if (!cut) { next.push(s); continue; }
+      changed = true;
+      this.data.tomb.push(s.id);
+      next.push(...parts);
     }
     if (changed) {
       this.data.strokes = next;
@@ -1113,8 +1152,27 @@ export class InkSurface {
     const top = b.y * s - 56;
     Object.assign(bar.style, { left: `${Math.max(4, b.x * s)}px`, top: `${top < 4 ? (b.y + b.h) * s + 10 : top}px` });
     this.overlay.appendChild(bar);
+    this.fitBar(bar);
     bar.addEventListener('pointerdown', (e) => e.stopPropagation());
     bar.querySelectorAll('[data-sel]').forEach((btn) => { btn.onclick = (e) => this.selAction(btn.dataset.sel, btn, e); });
+  }
+
+  // Keep the selection bar inside the part of the screen that shows the page
+  // (a notebook's list or a second note beside it takes the rest): moved left
+  // if it would run off the right, and icons only if the words don't fit.
+  fitBar(bar) {
+    const box = (this.pageEl.closest('.ink-scroll') || document.documentElement).getBoundingClientRect();
+    const lo = Math.max(box.left, 0) + 8;
+    const hi = Math.min(box.right, window.innerWidth) - 8;
+    if (hi - lo < 80) return;
+    bar.style.maxWidth = `${hi - lo}px`;
+    if (bar.scrollWidth > hi - lo) { bar.classList.add('compact'); tooltips(bar); }
+    const r = bar.getBoundingClientRect();
+    const o = this.overlay.getBoundingClientRect();
+    let left = r.left;
+    if (r.right > hi) left -= r.right - hi;
+    if (left < lo) left = lo;
+    if (left !== r.left) bar.style.left = `${left - o.left}px`;
   }
 
   async selAction(act, btn) {

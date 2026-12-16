@@ -2,7 +2,7 @@
 // The map assistant keeps it up to date by itself: related lines appear as
 // notes are written, new notes are filed, and it points out a few patterns.
 
-import { html, raw, $, isWide, toast, fmtDate } from '../util.js';
+import { html, raw, $, isWide, toast, fmtDate, plainError } from '../util.js';
 import { state } from '../vault.js';
 import { regionColors, displayTitle, kindName } from '../model.js';
 import { createMap } from '../graph.js';
@@ -41,7 +41,7 @@ export function mount(main, params, ctx) {
   let last = params;
   const start = () => preloadMap().then(() => { if (!gone) inst = mountMap(main, last, ctx); }).catch((e) => {
     if (gone) return;
-    main.innerHTML = `${html`<div class="mapview"><div class="map-loading"><p class="error">${e.message} Check your connection and try again.</p><button type="button" class="btn" data-retry>Try again</button></div></div>`}`;
+    main.innerHTML = `${html`<div class="mapview"><div class="map-loading"><p class="error">${plainError(e, "The map couldn’t load.")} Check your connection and try again.</p><button type="button" class="btn" data-retry>Try again</button></div></div>`}`;
     main.querySelector('[data-retry]').onclick = start;
   });
   start();

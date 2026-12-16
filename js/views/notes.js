@@ -26,7 +26,7 @@ export function mount(main, params, ctx) {
       <div class="page-head">
         <div>
           <h1 class="page-title" style="display:flex;align-items:center;gap:12px">${region ? html`<span class="dot" style="width:14px;height:14px;background:${regionColors(region).dot}"></span>` : ''}${title}</h1>
-          <p class="page-sub">${list.length} note${list.length === 1 ? '' : 's'}${hidden ? `, plus ${state.hiddenSealed} sealed` : ''}</p>
+          <p class="page-sub" id="nq-count" data-more="${hidden ? `, plus ${state.hiddenSealed} sealed` : ''}">${q && !list.length ? 'No notes with these exact words' : `${list.length} note${list.length === 1 ? '' : 's'}`}${hidden ? `, plus ${state.hiddenSealed} sealed` : ''}</p>
         </div>
         <a class="btn btn-sm" href="#/note/new${region ? `?region=${region.id}` : ''}">${icons.plus({ size: 16 })}New note</a>
       </div>
@@ -35,7 +35,7 @@ export function mount(main, params, ctx) {
         <a class="chip" href="#/notes${q ? `?q=${encodeURIComponent(q)}` : ''}" aria-pressed="${!region ? 'true' : 'false'}">All</a>
         ${regions.map((r) => html`<a class="chip" href="#/notes?region=${r.id}${q ? `&q=${encodeURIComponent(q)}` : ''}" aria-pressed="${region?.id === r.id ? 'true' : 'false'}"><span class="dot" style="background:${regionColors(r).dot}"></span>${r.name}</a>`)}
       </div>
-      ${list.length ? html`<ul class="rows" id="nq-rows">${list.slice(0, FIRST).map(row)}</ul>${list.length > FIRST ? html`<p class="hint more-rows" id="nq-more">Showing ${FIRST} of ${list.length}…</p>` : ''}` : html`<div class="empty" id="nq-empty"><p class="serif">${q ? 'No exact matches' : 'Nothing here yet'}</p><p style="margin:0">${q ? 'Try fewer words, or search for text inside a screenshot.' : region ? `File notes from your inbox into ${region.name}, or start a new one.` : 'Capture something to get started.'}</p></div>`}
+      ${list.length ? html`<ul class="rows" id="nq-rows">${list.slice(0, FIRST).map((n) => row(n))}</ul>${list.length > FIRST ? html`<p class="hint more-rows" id="nq-more">Showing ${FIRST} of ${list.length}…</p>` : ''}` : html`<div class="empty" id="nq-empty" ${q ? raw('hidden') : ''}><p class="serif">${q ? 'No exact matches' : 'Nothing here yet'}</p><p style="margin:0">${q ? 'Try fewer words, or search for text inside a screenshot.' : region ? `File notes from your inbox into ${region.name}, or start a new one.` : 'Capture something to get started.'}</p></div>`}
       ${q ? html`<section class="meaning" id="nq-meaning" aria-live="polite"></section>` : ''}
     </div>`}`;
     if (q) meaning(q, list, region);
@@ -48,7 +48,7 @@ export function mount(main, params, ctx) {
         if (!es.some((e) => e.isIntersecting)) return;
         const ul = $('#nq-rows', main);
         if (!ul) return;
-        ul.insertAdjacentHTML('beforeend', String(html`${list.slice(shown, shown + 200).map(row)}`));
+        ul.insertAdjacentHTML('beforeend', String(html`${list.slice(shown, shown + 200).map((n) => row(n))}`));
         shown += 200;
         if (shown >= list.length) { moreObs.disconnect(); more.remove(); } else more.textContent = `Showing ${shown} of ${list.length}…`;
       }, { rootMargin: '600px 0px' });
@@ -70,13 +70,18 @@ export function mount(main, params, ctx) {
 
   // Notes that are about the same thing, even without the same words.
   let token = 0;
+  // With no exact matches, notes close in meaning lead (titled so); the
+  // "No exact matches" message only shows when there are none of those either.
   async function meaning(q, exact, region) {
     const my = ++token;
     const box = $('#nq-meaning', main);
-    const S = await import('../semantic.js');
+    const empty = () => { const e = $('#nq-empty', main); if (e && my === token) e.hidden = false; };
+    let S;
+    try { S = await import('../semantic.js'); } catch { empty(); return; }
     if (my !== token || !box) return;
-    if (!S.semanticOn()) return;
+    if (!S.semanticOn()) { empty(); return; }
     if (!S.indexReady()) {
+      empty();
       box.innerHTML = `${html`<p class="hint">Search by meaning is getting ready on this device${S.semState.total ? ` (${S.semState.done} of ${S.semState.total} notes)` : ''}.</p>`}`;
       S.buildSoon(0);
       return;
@@ -84,11 +89,14 @@ export function mount(main, params, ctx) {
     const pool = new Set([...state.notes.values()].filter((n) => !region || (!n.inbox && n.region === region.id)).map((n) => n.id));
     const top = new Set(exact.slice(0, 12).map((n) => n.id));
     let hits;
-    try { hits = await S.searchByMeaning(q, { limit: 10, pool }); } catch { return; }
+    try { hits = await S.searchByMeaning(q, { limit: 10, pool }); } catch { empty(); return; }
     if (my !== token) return;
     hits = hits.filter((h) => !top.has(h.note.id)).slice(0, 8);
-    if (!hits.length) { box.innerHTML = ''; return; }
-    box.innerHTML = `${html`<h2 class="section-title">Close in meaning</h2><ul class="rows">${hits.map((h) => row(h.note, S.passageText(h.note, h.passage)))}</ul>`}`;
+    if (!hits.length) { box.innerHTML = ''; empty(); return; }
+    const lead = !exact.length;
+    box.classList.toggle('lead', lead);
+    box.innerHTML = `${html`<h2 class="section-title">${lead ? 'Close in meaning to your words' : 'Close in meaning'}</h2><ul class="rows">${hits.map((h) => row(h.note, S.passageText(h.note, h.passage)))}</ul>`}`;
+    if (lead) { const c = $('#nq-count', main); if (c) c.textContent = `No notes with these exact words, ${hits.length} close in meaning${c.dataset.more || ''}`; }
   }
 
   function row(n, passage = null) {

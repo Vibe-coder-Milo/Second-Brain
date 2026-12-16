@@ -1,6 +1,6 @@
 // Capture sheet: a thought, screenshots/photos and/or a link, saved in seconds.
 
-import { html, $, toast } from '../util.js';
+import { html, $, toast, plainError } from '../util.js';
 import * as V from '../vault.js';
 import { newNote } from '../model.js';
 import { compressImage, looksLikeScreenshot } from '../images.js';
@@ -100,7 +100,7 @@ export function openCapture({ files = [], text = '' } = {}, ctx) {
       const where = dest ? V.state.config.regions.find((r) => r.id === dest)?.name : 'inbox';
       toast(`Scanned ${pages.length} page${pages.length === 1 ? '' : 's'} to ${where}`);
       ctx.runOcr();
-    } catch (e) { toast(e.message || 'Couldn’t save the scan.'); }
+    } catch (e) { toast(plainError(e, 'Couldn’t save the scan.')); }
   };
   el.querySelectorAll('[data-kind]').forEach((b) => {
     b.onclick = () => {

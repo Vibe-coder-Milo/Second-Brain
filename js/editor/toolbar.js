@@ -1,7 +1,7 @@
 // Formatting bar, "/" style menu and [[ autocomplete for typed notes and text
 // boxes. Buttons keep the editor focused so the keyboard stays up.
 
-import { html, raw, esc, toast, isWide } from '../util.js';
+import { html, raw, esc, toast, isWide, plainError } from '../util.js';
 import { state } from '../vault.js';
 import * as V from '../vault.js';
 import { icons } from '../icons.js';
@@ -96,7 +96,7 @@ export async function runAction(editor, id, anchor, opts = {}) {
       if (!files.length) { toast('No picture to paste. Copy a screenshot or picture first.'); return; }
       const R = await import('./rich.js');
       await R.insertImageFiles(editor, files, { sealed: !!opts.sealed?.() });
-    } catch (e) { toast(e.message); }
+    } catch (e) { toast(plainError(e)); }
     return;
   }
   if (id === 'link') editor.chain().focus().insertContent('[[').run();

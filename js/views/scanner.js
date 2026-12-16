@@ -1,7 +1,7 @@
 // Scanning paper: take or choose a photo, check the corners, pick a clean-up,
 // and add as many pages as you like. Everything happens on this device.
 
-import { html, raw, $, toast } from '../util.js';
+import { html, raw, $, toast, plainError } from '../util.js';
 import * as V from '../vault.js';
 import { state } from '../vault.js';
 import { icons } from '../icons.js';
@@ -72,7 +72,7 @@ export function openScanner({ title = 'Scan', done = 'Save' } = {}) {
                 const { corners } = detectPage(im.img);
                 await keep(straighten(im.img, corners), filter);
                 URL.revokeObjectURL(im.url);
-              } catch (e) { toast(e.message); }
+              } catch (e) { toast(plainError(e)); }
             }
             draw();
             return;
@@ -83,7 +83,7 @@ export function openScanner({ title = 'Scan', done = 'Save' } = {}) {
             cur = { ...im, corners: det.corners, found: det.found, turns: 0 };
             stage = 'crop';
             draw();
-          } catch (e) { toast(e.message); }
+          } catch (e) { toast(plainError(e)); }
         };
       });
     }

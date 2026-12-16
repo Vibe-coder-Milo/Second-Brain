@@ -1,7 +1,7 @@
 // The player for a note's recordings: switch recording, speed, scrub, skip,
 // a transcript you can tap to jump to, and transcribing on this device.
 
-import { html, raw, $, toast, fmtDate, fmtTime } from '../util.js';
+import { html, raw, $, toast, fmtDate, fmtTime, plainError } from '../util.js';
 import * as V from '../vault.js';
 import { state } from '../vault.js';
 import { icons } from '../icons.js';
@@ -39,7 +39,7 @@ export function mountPlayer(host, noteId, { index = 0, onTime, onClose, compact 
       player.audio.addEventListener('ended', paintState);
       player.audio.addEventListener('loadedmetadata', paintTime);
       paintState();
-    } catch (e) { $('.pl-msg', host).textContent = e.message; }
+    } catch (e) { $('.pl-msg', host).textContent = plainError(e); }
   }
 
   function draw() {
@@ -140,7 +140,7 @@ export function mountPlayer(host, noteId, { index = 0, onTime, onClose, compact 
       toast(tr.chunks.length ? 'Transcript ready' : 'No speech found in this recording');
     } catch (e) {
       busy.delete(r.id);
-      if (!destroyed) { draw(); const m = msg(); if (m) m.textContent = e.message || 'Couldn’t transcribe.'; }
+      if (!destroyed) { draw(); const m = msg(); if (m) m.textContent = plainError(e, 'Couldn’t transcribe.'); }
     }
   }
 

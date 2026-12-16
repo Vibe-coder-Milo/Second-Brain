@@ -88,7 +88,7 @@ through a private GitHub repo. Everything is encrypted on the device.
   - models: transformers and onnxruntime (`ort/`) with the model files;
   - OCR: tesseract.
 - **Service worker** (`sw.js`):
-  - Bump `VERSION` (`sb-vN`; currently `sb-v30.3`; `appupdate.newerFirst` sorts 29.10 after 29.9; small follow-ups can be `.1`, `.2` as the owner asked) on every release.
+  - Bump `VERSION` (`sb-vN`; currently `sb-v30.4`; `appupdate.newerFirst` sorts 29.10 after 29.9; small follow-ups can be `.1`, `.2` as the owner asked) on every release.
   - Add every new JS/CSS file to `SHELL`, or it won't work offline.
   - The app shows an update bar (`js/appupdate.js`). Since `sb-v30.2` a new
     version installs fresh (`cache: 'reload'`), then WAITS: Update now (or the
@@ -110,6 +110,15 @@ through a private GitHub repo. Everything is encrypted on the device.
   - `openSheet()`, `popover()`, `menuSheet()`, `confirmSheet()` and
     `passphraseSheet()` from `js/ui.js`.
   - Don't use `alert`, `confirm` or `prompt`.
+  - Errors shown to the owner go through `plainError(e, fallback)`
+    (`util.js`): out of space gets `OUT_OF_SPACE` (how to free some, changes
+    save when you carry on), stopped/offline/permission get plain lines, and
+    any technical message (error names, "undefined", "Cannot read") becomes
+    the fallback. Never toast `e.message` as it is. `sync.js` keeps its own
+    `explainError`.
+  - Previews of a note's words use `snippet()` (`util.js`): no list marks,
+    checkboxes, `==`, table rules or link brackets; `📅 2026-12-16` shows as
+    `📅 16 Dec`.
 - **Events:** `vault.emit({ type })` with types `note`, `delete`, `remote`,
   `sealed`, `config`, `sync`, `unlock`, `device`, `notebook`, `page`, `ocr`.
   `vault.rev` goes up on every emit, which is useful as a cache key.
@@ -978,6 +987,56 @@ closes the app (owner's call: less strict); drawing the next handwritten page
 in advance (worst 0.24 s per screen on a fast computer; ask whether the iPad
 stutters); Inbox in batches. Review items still open: 10 automatic test runs,
 11 very large files, 12 a safety checklist on Today.
+
+### 16 Dec 2026 (`sb-v30.4`: hands-on review, A1 to A8 plus 9, 10, 14, 15, 16)
+
+The owner asked for a hands-on review as an app reviewer, UI expert and
+note-taker (every feature used at iPad and phone sizes), then said "Okay" to
+A1 to A8 plus 9, 10, 14, 15 and 16. All in `t6y`:
+1. **All notes showed 1, 2, 3 as previews**: `notes.js` passed `.map(row)`,
+   so the list position went in as `row`'s second argument (`passage`).
+2. **Eraser skipped lines on a fast swipe** (`ink.js`): the erase drawing
+   keeps the last spot and checks points every `max(2, size × 0.3)` along
+   the way (at most 200 a move); `eraseAt` also hits a stroke whose segment
+   passes within reach (not only its points). Precise mode splits a
+   segment-only hit on `densifyFlat(pts, rr/3)` (not `densify`, which is the
+   shapes' one) and keeps the stroke untouched if nothing was cut.
+3. **Previews showed raw formatting**: `snippet()` (see Tech and conventions).
+4. **Lasso bar off screen in a notebook**: `fitBar()` keeps `.sel-bar` inside
+   the visible `.ink-scroll` (moved left; `compact` = icons only when the
+   words don't fit, with `tooltips(bar)` so press and hold names a button).
+5. **A [[link]] to a missing note offers to make it**:
+   `ui.openLinkedTitle(title, from, navigate)` (typed notes and Today): a
+   confirm sheet, then a new note in the same place (region, inbox,
+   notebook, section, sealed; a daily note's go to the inbox), linked.
+6. **`==text==` from Markdown** (Obsidian notes, Claude's replies) becomes a
+   highlight (`markdown.js`, inline extension `mark`).
+7. **Cut-off text**: a handwritten note's subtitle starts with "Page N of M"
+   (`subLine` in inknote.js, then notebook › section); the typed note's
+   save status says "Saved" (was "Saved on this device"); a failed save
+   says "Not saved" plus a toast.
+8. **Plain error messages and out of space**: `plainError` used in every
+   screen's toasts; a failed ink save is queued again (not dropped).
+9. **Capture pinned** at the bottom of the iPad side menu (`.side-foot`
+   sticky).
+10. **Search leads with meaning** when nothing matches exactly
+    (`#nq-count` "No notes with these exact words, N close in meaning", the
+    meaning list first with "Close in meaning to your words"; `#nq-empty`
+    only when nothing at all is found).
+14. **A new notebook's region follows its name** (`organiser.regionForName`:
+    meaning vectors against each region's examples when search by meaning
+    is on, else words; "Picked from the name"; never overrides the owner's
+    own pick).
+15. **Settings jump menu** (`.set-jump` chips) and "Refresh search by
+    meaning" (was "Rebuild the index").
+16. **Notebooks hint** names PDFs, Word, PowerPoint and pictures.
+Tests whose subtitle checks moved to "Page N of M": t5q, t5r, t5y, t6q, t6r.
+Not chosen for 30.4 (offer again later, let the owner pick): 11 `#words`
+become tags (and one name for tags/labels), 12 dates in a task set its due
+date, 13 suggest a handwritten note's name from its first line, 17 one row
+of tools while reading a typed note on the phone, 18 templates, 19 iPad
+keyboard shortcuts (⌘K, ⌘N), 20 a drawn box at a line's start becomes a task.
+Seen, not changed: nonsense searches still get "close in meaning" results.
 
 ## Ideas noted, not requested
 

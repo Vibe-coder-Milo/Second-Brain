@@ -15,10 +15,10 @@ Open Claude Code on this repo (`Vibe-coder-Milo/Second-Brain`) and paste:
 `CLAUDE.md` loads by itself in every session. This file is not automatic, so
 ask for it by name.
 
-## Where things stand (3 Dec 2026)
+## Where things stand (16 Dec 2026)
 
 - Live app: https://vibe-coder-milo.github.io/Second-Brain/
-- Version: service worker `sb-v30.3` on `main` (11 Dec 2026: performance and long-term review; items 1 to 4 built, ideas listed under `sb-v30.3` in `CLAUDE.md`).
+- Version: service worker `sb-v30.4` on `main` (16 Dec 2026: hands-on review of every feature; the owner chose A1 to A8 plus 9, 10, 14, 15 and 16, all built; the rest is listed under `sb-v30.4` in `CLAUDE.md`).
 - Tests: about 98 runs in Chromium (`cd tests && ./runall.sh`, about 30
   minutes) plus a set in Safari's engine (`./runall.sh --webkit`).
 - Everything the owner asked for so far is built. The list, by date, is in
@@ -64,6 +64,8 @@ Nothing here has been asked for yet. Let the owner choose.
   - 14: answers written on the device by a small local language model.
 
   Each idea has its reasoning, effort and sources in the report.
+- **From the hands-on review of 16 Dec 2026 (not chosen for 30.4):** see
+  the list under `sb-v30.4` in `CLAUDE.md` (11 to 13 and 17 to 20).
 - **From "Ideas noted, not requested" in `CLAUDE.md`:**
   - batched rows in Inbox and Today;
   - reading Notability `.note` files.

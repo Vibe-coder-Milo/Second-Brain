@@ -32,7 +32,7 @@ def steps(page):
     if page.locator('.sheet').count(): page.keyboard.press('Escape'); page.wait_for_timeout(300)
     first = J(f"import('./js/vault.js').then(V => V.state.notes.get('{nid}').pages.findIndex(p => p.pdf))")
     for _ in range(4):
-        cur = int(page.locator('#iv-sub').inner_text().split('page ')[1].split(' of')[0]) - 1
+        cur = int(page.locator('#iv-sub').inner_text().lower().split('page ')[1].split(' of')[0]) - 1
         if cur == first: break
         page.keyboard.press('PageDown' if cur < first else 'PageUp'); page.wait_for_timeout(500)
     J("""(() => { const sc = document.querySelector('.ink-scroll'); for (let i = 0; i < 14; i++) sc.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, ctrlKey: true, bubbles: true, cancelable: true })); })()""")

@@ -1,6 +1,6 @@
 // Today: the week at a glance, what's due, today's note, and what you captured.
 
-import { html, raw, $, toast, debounce, fmtTime, fmtDate, firstLine } from '../util.js';
+import { html, raw, $, toast, debounce, fmtTime, fmtDate, firstLine, plainError } from '../util.js';
 import { editGuard, showDoc } from '../editguard.js';
 import * as V from '../vault.js';
 import { state } from '../vault.js';
@@ -8,7 +8,7 @@ import { displayTitle, regionColors, kindName, textFor } from '../model.js';
 import { applyTextDefaults } from '../theme.js';
 import { onThisDay, worthAnotherLook } from '../resurface.js';
 import { icons } from '../icons.js';
-import { datePicker, labelPicker } from '../ui.js';
+import { datePicker, labelPicker, openLinkedTitle } from '../ui.js';
 import { allTasks, setTask, dailyNote, ensureDaily, addTaskToDaily, isoToday, addDays, isoOf, dueLabel } from '../notework.js';
 import { docPlainText, docLabels } from '../doc.js';
 import { noticesHtml, wireNotices } from './notices.js';
@@ -42,7 +42,7 @@ export function bindTaskRows(root, tasks, { onDone } = {}) {
       b.setAttribute('aria-checked', checked ? 'true' : 'false');
       b.innerHTML = checked ? String(icons.check({ size: 16 })) : '';
       b.closest('.task')?.classList.toggle('done', checked);
-      try { await setTask(t, { checked }); onDone?.(t, checked); } catch (e) { toast(e.message || 'Couldn’t update that task.'); }
+      try { await setTask(t, { checked }); onDone?.(t, checked); } catch (e) { toast(plainError(e, 'Couldn’t update that task.')); }
     };
   });
   root.querySelectorAll('[data-due]').forEach((b) => {
@@ -51,7 +51,7 @@ export function bindTaskRows(root, tasks, { onDone } = {}) {
       if (!t) return;
       const d = await datePicker(b, t.due);
       if (d === undefined) return;
-      try { await setTask(t, { due: d }); } catch (e) { toast(e.message || 'Couldn’t change the date.'); }
+      try { await setTask(t, { due: d }); } catch (e) { toast(plainError(e, 'Couldn’t change the date.')); }
     };
   });
 }
@@ -249,10 +249,7 @@ export function mount(el, params, ctx) {
       editable: true,
       placeholder: 'What happened today? Type / for headings, lists and labels',
       onChange: () => { dirty = true; saveSoon(); },
-      onOpenLink: (title) => {
-        const t = [...state.notes.values()].find((x) => displayTitle(x).toLowerCase() === title.toLowerCase());
-        if (t) ctx.navigate(`#/note/${t.id}`); else toast(`No note called “${title}” yet`);
-      },
+      onOpenLink: (title) => openLinkedTitle(title, dailyNote(day) || null, ctx.navigate),
       pickLabel: (cb) => labelPicker(host, { title: 'Callout label' }).then(cb),
       pickDate: (cur, cb) => datePicker(host, cur).then((d) => cb(d)),
       images: { sealed: () => false },
@@ -325,7 +322,7 @@ export function mount(el, params, ctx) {
         guard.mark(await V.saveNote({ ...n, doc, body }), doc);
       }
       drawNoteLink();
-    } catch (e) { toast(e.message || 'Couldn’t save today’s note.'); }
+    } catch (e) { toast(plainError(e, 'Couldn’t save today’s note.')); }
   }
 
   draw();

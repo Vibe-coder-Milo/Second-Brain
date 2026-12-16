@@ -132,14 +132,14 @@ def steps(page):
         page.goto(BASE + f"#/notebook/{nb}?note={iid}"); page.wait_for_selector('.nb-pane .ink-page canvas.ink-main'); page.wait_for_timeout(900)
         J("(() => { const sc = document.querySelector('.nb-pane .ink-scroll'); const sl = sc.querySelectorAll('.ink-slot')[2]; sc.scrollTop = sl.offsetTop - 10; })()"); page.wait_for_timeout(900)
         SUB = "document.querySelector('.nb-pane #iv-sub').textContent"
-        print('before:', J(SUB)); assert 'page 3 of 5' in J(SUB)
+        print('before:', J(SUB)); assert 'page 3 of 5' in J(SUB).lower()
         hide('hidden')
         page.set_viewport_size({'width': 820, 'height': 1180}); page.wait_for_timeout(700)
         page.set_viewport_size({'width': 1180, 'height': 820}); page.wait_for_timeout(700)
         hide('visible')
         page.wait_for_selector('.nb-pane .ink-page canvas.ink-main'); page.wait_for_timeout(1800)
         vis = J("(() => { const sc = document.querySelector('.nb-pane .ink-scroll'); const mid = sc.getBoundingClientRect().top + sc.clientHeight * 0.4; return [...sc.querySelectorAll('.ink-slot')].findIndex(s => { const r = s.getBoundingClientRect(); return r.top <= mid && r.bottom >= mid; }); })()")
-        print('after:', J(SUB), '| page on screen:', vis + 1); assert 'page 3 of 5' in J(SUB) and vis == 2
+        print('after:', J(SUB), '| page on screen:', vis + 1); assert 'page 3 of 5' in J(SUB).lower() and vis == 2
     # 7. Ticking a checkbox while reading (no Edit) is saved, and unticking too.
     tk = J("""(async () => { const V = await import('./js/vault.js'); const M = await import('./js/model.js');
       const item = (t) => ({ type: 'taskItem', attrs: { checked: false }, content: [{ type: 'paragraph', content: [{ type: 'text', text: t }] }] });

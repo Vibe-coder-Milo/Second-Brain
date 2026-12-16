@@ -351,6 +351,8 @@ body.inking { overscroll-behavior: none; }
 .sel-bar { position: absolute; z-index: 5; display: flex; gap: 2px; padding: 4px; border-radius: 12px; background: #1B2A38; color: #FFFFFF; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2); max-width: calc(100vw - 24px); overflow-x: auto; }
 .sel-bar button { min-height: 40px; padding: 0 10px; display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 9px; background: none; color: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .sel-bar button:hover { background: rgba(255, 255, 255, 0.14); }
+.sel-bar.compact button { padding: 0 9px; }
+.sel-bar.compact button > span:last-child { display: none; }
 .sel-col { width: 16px; height: 16px; border-radius: 50%; background: conic-gradient(#EB5757, #F2C94C, #6FCF97, #56CCF2, #2F80ED, #8C67B0, #EB5757); }
 .tb-edit { position: absolute; z-index: 4; border: 1.5px dashed var(--focus); border-radius: 6px; background: rgba(255, 255, 255, 0.92); }
 .tb-edit .rich, .tb-rich { font-family: var(--tbf, 'Overpass', system-ui, sans-serif); font-size: var(--fs, 20px); line-height: 1.42; color: var(--tbc, #1B2A38); padding: 2px 4px; min-height: 1.5em; }

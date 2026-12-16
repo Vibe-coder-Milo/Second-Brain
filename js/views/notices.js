@@ -3,7 +3,7 @@
 // them / Remove here too (many notes gone from the GitHub copy at once), Open
 // sealed notes (a sealed note changed on two devices), or Open Settings.
 
-import { html, raw, toast } from '../util.js';
+import { html, raw, toast, plainError } from '../util.js';
 import { icons } from '../icons.js';
 import { confirmSheet } from '../ui.js';
 import { syncNotices, syncNow, keepRemovals, applyRemovals } from '../sync.js';
@@ -30,7 +30,7 @@ export function wireNotices(box, { ctx, redraw }) {
         const ok = await confirmSheet({ title: 'Remove them here too?', body: 'They’re already gone from your GitHub copy, so they’ll be gone from every device. Only the copy\'s history on GitHub would still have them.', confirm: 'Remove here too', danger: true });
         if (ok) { await applyRemovals(); toast('Removed from this device'); }
       } else if (what === 'sealed') { if (await ctx.unlockSealed()) await syncNow(); }
-    } catch (e) { toast(e.message || 'That didn’t work. Try again.'); }
+    } catch (e) { toast(plainError(e, 'That didn’t work. Try again.')); }
     redraw();
   }));
 }

@@ -5,6 +5,18 @@ import DOMPurify from '../vendor/purify.es.mjs';
 import { esc } from './util.js';
 
 marked.setOptions({ gfm: true, breaks: true });
+// ==highlighted words== (Obsidian's way, and how Claude's replies may mark
+// things) become a highlight instead of staying as text with = signs.
+marked.use({ extensions: [{
+  name: 'mark', level: 'inline',
+  start(src) { const i = src.indexOf('=='); return i < 0 ? undefined : i; },
+  tokenizer(src) {
+    const m = /^==(?=[^\s=])([^\n]*?[^\s=])==(?!=)/.exec(src);
+    if (m) return { type: 'mark', raw: m[0], text: m[1], tokens: this.lexer.inlineTokens(m[1]) };
+    return undefined;
+  },
+  renderer(t) { return `<mark>${this.parser.parseInline(t.tokens)}</mark>`; },
+}] });
 
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   if (node.tagName === 'A') {
