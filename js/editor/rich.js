@@ -3,7 +3,7 @@
 // page breaks.
 
 import {
-  Editor, Node, Extension, mergeAttributes, wrappingInputRule, nodeInputRule, generateJSON,
+  Editor, Node, Extension, InputRule, mergeAttributes, wrappingInputRule, nodeInputRule, generateJSON,
   StarterKit, TaskList, TaskItem, Table, TableRow, TableCell, TableHeader,
   TextStyle, Color, FontFamily, FontSize, Highlight, TextAlign, Placeholder,
   Plugin, PluginKey, Decoration, DecorationSet, TextSelection,
@@ -11,8 +11,8 @@ import {
 import { mdToHtml } from '../markdown.js';
 import { state } from '../vault.js';
 import * as V from '../vault.js';
-import { labelMap, titleIndex } from '../model.js';
-import { docToMarkdown } from '../doc.js';
+import { labelMap, titleIndex, LABEL_COLORS } from '../model.js';
+import { docToMarkdown, findDue } from '../doc.js';
 import { stickerDef, stickerSVG, labelDef, postitColor } from '../stickers.js';
 import { esc, toast } from '../util.js';
 import { darkInk, darkHighlight } from '../theme.js';
@@ -205,6 +205,68 @@ const LabelChip = Node.create({
   },
 });
 
+// "#word" in typed text: the label with that name (hyphens and underscores
+// count as spaces, any case), made on the spot if there isn't one yet, in a
+// colour no other label uses. Returns its id.
+const nameKey = (s) => String(s || '').toLowerCase().replace(/[-_\s]+/g, ' ').trim();
+export function findLabel(name) {
+  const k = nameKey(name);
+  return (state.config?.labels || []).find((l) => nameKey(l.name) === k || l.id === k.replace(/ /g, '-')) || null;
+}
+export function labelForName(raw) {
+  const have = findLabel(raw);
+  if (have) return have.id;
+  const labels = state.config?.labels || [];
+  const name = String(raw).replace(/[-_]+/g, ' ').trim();
+  let id = nameKey(name).replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'label';
+  while (labels.some((l) => l.id === id)) id += '-2';
+  const used = new Set(labels.map((l) => l.color));
+  const color = LABEL_COLORS.find((c) => !used.has(c)) || LABEL_COLORS[labels.length % LABEL_COLORS.length];
+  // saveConfig sets the new list at once (before it writes), so the chip
+  // below finds its name straight away.
+  V.saveConfig({ labels: [...labels, { id, name, color }] }).catch(() => {});
+  made.add(id);
+  return id;
+}
+// A label made from "#word" that nothing uses a few seconds later (Backspace
+// put the words back) is taken away again, so the list doesn't fill up.
+const made = new Set();
+function dropIfUnused(id, editor) {
+  if (!made.has(id)) return;
+  const uses = (doc) => JSON.stringify(doc || '').includes(`"label":"${id}"`);
+  if (editor && !editor.isDestroyed && uses(editor.getJSON())) { made.delete(id); return; }
+  for (const n of state.notes.values()) {
+    if (uses(n.doc) || (n.labels || []).some((x) => x.l === id)) { made.delete(id); return; }
+  }
+  made.delete(id);
+  V.saveConfig({ labels: (state.config.labels || []).filter((l) => l.id !== id) }).catch(() => {});
+}
+
+// Typing "#investing" then a space or punctuation turns it into the label
+// "investing" (Backspace straight after puts the words back).
+const HashLabels = Extension.create({
+  name: 'hashLabels',
+  addInputRules() {
+    const ext = this;
+    return [new InputRule({
+      find: /(?:^|[\s(])#(\p{L}[\p{L}\p{N}_-]{1,30})([\s.,;:!?)])$/u,
+      handler: ({ state: st, range, match }) => {
+        const type = st.schema.nodes.labelChip;
+        if (!type || !ext.editor.isEditable) return null;
+        const from = range.to - match[1].length - 1;
+        if (from < range.from) return null;
+        const id = labelForName(match[1]);
+        if (made.has(id)) setTimeout(() => dropIfUnused(id, ext.editor), 4000);
+        const { tr } = st;
+        tr.replaceWith(from, range.to, type.create({ label: id }));
+        tr.insertText(match[2], from + 1);
+        tr.setSelection(TextSelection.create(tr.doc, from + 1 + match[2].length));
+        return undefined;
+      },
+    })];
+  },
+});
+
 const Sticker = Node.create({
   name: 'sticker',
   group: 'inline',
@@ -367,6 +429,8 @@ const TaskItemX = TaskItem.extend({
       ...this.parent?.(),
       tid: { default: null, parseHTML: (el) => el.getAttribute('data-tid'), renderHTML: (a) => (a.tid ? { 'data-tid': a.tid } : {}) },
       doneAt: { default: null, rendered: false },
+      // 'no' once the owner has undone a due date read from the words.
+      autoDue: { default: null, rendered: false },
     };
   },
 }).configure({ nested: true, onReadOnlyChecked: () => true });
@@ -448,6 +512,71 @@ const TaskIds = Extension.create({
         });
         return tr;
       },
+    })];
+  },
+});
+
+// A checklist item whose words give a date ("tomorrow", "by Friday", "20 Dec")
+// gets that due date when the cursor leaves it, with Undo in the message.
+// Only words typed just now count, an item that already has a date is left
+// alone, and after Undo that item never gets one by itself again.
+const AutoDue = Extension.create({
+  name: 'autoDue',
+  addProseMirrorPlugins() {
+    let cur = null;
+    const itemAt = (st) => {
+      const $f = st.selection.$from;
+      for (let d = $f.depth; d > 0; d--) if ($f.node(d).type.name === 'taskItem') return $f.node(d);
+      return null;
+    };
+    const find = (doc, tid) => {
+      let hit = null;
+      doc.descendants((n, pos) => {
+        if (hit) return false;
+        if (n.type.name === 'taskItem' && n.attrs.tid === tid) { hit = { n, pos }; return false; }
+        return true;
+      });
+      return hit;
+    };
+    const firstText = (item) => (item?.firstChild?.type.name === 'paragraph' ? item.firstChild.textContent : '');
+    const hasDue = (item) => { let y = false; item.firstChild?.descendants((c) => { if (c.type.name === 'dueDate') y = true; }); return y; };
+    const undo = (view, tid) => {
+      const hit = find(view.state.doc, tid);
+      if (!hit) return;
+      const tr = view.state.tr;
+      const dues = [];
+      hit.n.firstChild?.descendants((c, p) => { if (c.type.name === 'dueDate') dues.push(hit.pos + 2 + p); });
+      for (const p of dues.reverse()) tr.delete(p, p + 1);
+      tr.setNodeMarkup(hit.pos, undefined, { ...hit.n.attrs, autoDue: 'no' });
+      view.dispatch(tr);
+      view.focus(); // back to where you were typing
+    };
+    const check = (view, was) => {
+      if (!view.editable || !was?.tid) return;
+      const hit = find(view.state.doc, was.tid);
+      if (!hit || hit.n.attrs.autoDue === 'no' || hasDue(hit.n) || !hit.n.firstChild) return;
+      const text = firstText(hit.n);
+      if (text === was.text) return;
+      const d = findDue(text);
+      if (!d || (was.text && findDue(was.text)?.words === d.words)) return;
+      const type = view.state.schema.nodes.dueDate;
+      const end = hit.pos + 1 + hit.n.firstChild.nodeSize - 1;
+      view.dispatch(view.state.tr.insert(end, type.create({ date: d.iso })));
+      toast(`Due ${fmtDue(d.iso)}, from “${d.words}”`, { action: { label: 'Undo', run: () => undo(view, was.tid) } });
+    };
+    const leave = (view) => { const was = cur; cur = null; if (was) setTimeout(() => { try { if (!view.isDestroyed) check(view, was); } catch { /* editor closed */ } }, 0); };
+    return [new Plugin({
+      key: new PluginKey('autoDue'),
+      view: () => ({
+        update(view) {
+          if (!view.hasFocus()) return;
+          const it = itemAt(view.state);
+          const tid = it?.attrs.tid || null;
+          if (cur && cur.tid !== tid) leave(view);
+          if (tid && (!cur || cur.tid !== tid)) cur = { tid, text: firstText(it) };
+        },
+      }),
+      props: { handleDOMEvents: { blur(view) { leave(view); return false; } } },
     })];
   },
 });
@@ -561,6 +690,7 @@ export function extensions({ placeholder = 'Write, or type / for styles' } = {})
     TaskList,
     TaskItemX,
     TaskIds,
+    AutoDue,
     Table.configure({ resizable: false }),
     TableRow,
     ShadedHeader,
@@ -576,6 +706,7 @@ export function extensions({ placeholder = 'Write, or type / for styles' } = {})
     Callout,
     PostIt,
     LabelChip,
+    HashLabels,
     Sticker,
     DueDate,
     ImageFile,
@@ -634,6 +765,35 @@ export function mdToDoc(md) {
       frag.append(span);
       last = m.index + m[0].length;
     }
+    frag.append(t.nodeValue.slice(last));
+    t.replaceWith(frag);
+  }
+  // "#Name" of a label you have becomes that label (the Markdown copy of a
+  // note writes labels this way). Unknown #words stay words.
+  const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const tags = [];
+  while (tw.nextNode()) {
+    const t = tw.currentNode;
+    if (t.parentElement?.closest('code, pre, a')) continue;
+    if (/(^|[\s(])#\p{L}/u.test(t.nodeValue)) tags.push(t);
+  }
+  for (const t of tags) {
+    const re = /(^|[\s(])#(\p{L}[\p{L}\p{N}_-]{1,30})(?![\p{L}\p{N}_-])/gu;
+    const frag = document.createDocumentFragment();
+    let last = 0;
+    let m;
+    let any = false;
+    while ((m = re.exec(t.nodeValue))) {
+      const l = findLabel(m[2]);
+      if (!l) continue;
+      any = true;
+      frag.append(t.nodeValue.slice(last, m.index + m[1].length));
+      const span = document.createElement('span');
+      span.setAttribute('data-label', l.id);
+      frag.append(span);
+      last = m.index + m[0].length;
+    }
+    if (!any) continue;
     frag.append(t.nodeValue.slice(last));
     t.replaceWith(frag);
   }

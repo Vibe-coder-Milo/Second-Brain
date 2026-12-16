@@ -8,7 +8,7 @@ import { runOcrQueue } from './ocr.js';
 import { isWide, toast } from './util.js';
 import { applyTheme, applyTextDefaults } from './theme.js';
 import { registerSW } from './appupdate.js';
-import { closeAllSheets, passphraseSheet, closePopover } from './ui.js';
+import { closeAllSheets, passphraseSheet, closePopover, openSheet } from './ui.js';
 import { renderShell, refreshChrome } from './views/shell.js';
 import { renderUnlock, renderOnboarding } from './views/gate.js';
 import { openCapture } from './views/capture.js';
@@ -145,6 +145,7 @@ function startUnlocked() {
   startAutoSync();
   runOcrQueue().catch(() => {});
   startAutoLock();
+  startShortcuts();
   // Ask the device to keep this app's storage (your notes) when it runs short
   // of space; without asking, a browser may clear it. Asked at each unlock
   // until granted (Safari decides by how the app is used; no question shown).
@@ -236,6 +237,63 @@ async function boot() {
 
   if (state.status === 'new') renderOnboarding(root);
   else if (state.status === 'locked') await renderUnlock(root);
+}
+
+// ---- Keyboard shortcuts (an iPad keyboard or a computer) ---------------------
+
+// ⌘K (Ctrl+K) searches from anywhere; ⌘N makes a typed note (in the notebook
+// you're in), or ⌘⌥N where the browser keeps ⌘N for itself; ⌘/ lists them.
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
+const K = (k) => (isMac ? `⌘${k}` : `Ctrl+${k}`);
+let shortcutsOn = false;
+function startShortcuts() {
+  if (shortcutsOn) return;
+  shortcutsOn = true;
+  window.addEventListener('keydown', (e) => {
+    if (state.status !== 'unlocked' || e.defaultPrevented || e.isComposing) return;
+    if (!(e.metaKey || e.ctrlKey) || e.shiftKey) return;
+    if (e.code === 'KeyK' && !e.altKey) { e.preventDefault(); openSearch(); }
+    else if (e.code === 'KeyN') { e.preventDefault(); newTypedNote(); }
+    else if (e.code === 'Slash' && !e.altKey) { e.preventDefault(); shortcutList(); }
+  });
+}
+function openSearch() {
+  closeAllSheets();
+  closePopover();
+  const focus = (tries = 0) => {
+    const q = document.getElementById('nq');
+    if (q) { q.focus(); q.select(); } else if (tries < 40) setTimeout(() => focus(tries + 1), 50);
+  };
+  if (!location.hash.startsWith('#/notes')) location.hash = '#/notes';
+  focus();
+}
+function newTypedNote() {
+  closeAllSheets();
+  const m = location.hash.match(/^#\/notebook\/([^?/]+)/);
+  const nb = m && state.notebooks.get(decodeURIComponent(m[1]));
+  if (nb) {
+    const q = `notebook=${nb.id}${nb.sections?.[0] ? `&section=${nb.sections[0].id}` : ''}`;
+    location.hash = isWide() ? `#/notebook/${nb.id}?note=new&${q}` : `#/note/new?${q}`;
+  } else location.hash = '#/note/new';
+}
+function shortcutList() {
+  const rows = [
+    [K('K'), 'Search your notes'],
+    [`${K('N')} or ${isMac ? '⌘⌥N' : 'Ctrl+Alt+N'}`, 'New typed note (in the notebook you’re in)'],
+    [K('/'), 'This list'],
+    [`${K('B')} ${K('I')} ${K('U')}`, 'Bold, italic, underline'],
+    [`${K('Z')} / ${isMac ? '⌘⇧Z' : 'Ctrl+Shift+Z'}`, 'Undo / redo'],
+    ['Tab / Shift+Tab', 'Indent more / less'],
+    ['/', 'Styles: headings, lists, labels and more'],
+    ['[[', 'Link to another note'],
+    ['#name', 'Add a label'],
+    ['Esc', 'Close a sheet or menu'],
+  ];
+  const s = openSheet(`<div class="stack" style="display:flex;flex-direction:column;gap:14px">
+    <h2 class="page-title" style="font-size:26px">Keyboard shortcuts</h2>
+    <dl class="keys">${rows.map(([k, w]) => `<div><dt><kbd>${k}</kbd></dt><dd>${w}</dd></div>`).join('')}</dl>
+    <button class="btn btn-ghost btn-block" type="button" data-cancel>Close</button></div>`, { label: 'Keyboard shortcuts' });
+  s.el.querySelector('[data-cancel]').onclick = () => s.close();
 }
 
 // ---- Auto-lock -------------------------------------------------------------

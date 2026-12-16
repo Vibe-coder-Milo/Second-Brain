@@ -427,6 +427,12 @@ select { appearance: none; -webkit-appearance: none; padding-right: 36px; backgr
 .rc-used { position: absolute; right: 7px; bottom: 7px; width: 9px; height: 9px; border-radius: 50%; background: var(--surface); border: 2px solid var(--muted); box-sizing: border-box; }
 .btn-row { display: flex; gap: 10px; flex-wrap: wrap; }
 
+/* Keyboard shortcuts list (⌘/). */
+.keys { display: flex; flex-direction: column; gap: 8px; margin: 0; }
+.keys > div { display: grid; grid-template-columns: minmax(120px, 40%) 1fr; gap: 12px; align-items: baseline; }
+.keys dt, .keys dd { margin: 0; }
+.keys kbd { font: 600 14px/1.4 var(--sans); padding: 2px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); white-space: nowrap; }
+
 /* ---------- Toast ---------- */
 #toast {
   position: fixed; left: 50%; bottom: calc(var(--tabbar-h) + 16px); transform: translate(-50%, 20px); opacity: 0;
@@ -434,6 +440,8 @@ select { appearance: none; -webkit-appearance: none; padding-right: 36px; backgr
   font-size: 15px; z-index: 100; pointer-events: none; transition: opacity 0.2s, transform 0.2s;
 }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
+#toast.has-act.show { pointer-events: auto; display: flex; align-items: center; gap: 12px; }
+#toast .toast-act { background: none; border: 0; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; padding: 6px 4px; margin: -6px 0; cursor: pointer; }
 @media (min-width: 900px) { #toast { bottom: 24px; } }
 
 .spin { animation: spin 1s linear infinite; }

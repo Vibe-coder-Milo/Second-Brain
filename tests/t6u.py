@@ -32,6 +32,8 @@ def steps(page):
     assert max(lefts.values()) - min(lefts.values()) <= 1, 'every screen starts at the same left edge'
 
     page.goto(BASE + f"#/note/{ids['n']}"); page.wait_for_selector('#n-tools .tool'); page.wait_for_timeout(600)
+    if page.viewport_size['width'] < 700:  # phones show the second row while editing (v30.5)
+        page.locator('#n-edit').click(); page.wait_for_selector('#n-fprops .tool'); page.wait_for_timeout(400)
     g = J("""(() => { const r = (s) => document.querySelector(s).getBoundingClientRect();
       const tools = r('#n-tools'), props = r('#n-fprops'), text = r('#n-rich .ProseMirror'), top = r('.note-top');
       const p = document.querySelector('#n-fprops');

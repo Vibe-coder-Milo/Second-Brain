@@ -40,8 +40,9 @@ def steps(page):
     assert res and res['filed'] >= 4 and 'Property & home' in res['created']
     # colour picker: text colours by hue, highlights, recent
     nid = J("""(async () => { const V = await import('./js/vault.js'); const M = await import('./js/model.js'); return (await V.saveNote(M.newNote({ title: 'Colours', titleAuto: false, region: 'career', inbox: false, body: 'Some words to colour' }))).id; })()""")
-    page.goto(BASE + f'#/note/{nid}'); page.wait_for_selector('#n-fprops [data-act=colour]'); page.wait_for_timeout(400)
-    page.locator('.ProseMirror p').first.click(); page.keyboard.press('End')
+    page.goto(BASE + f'#/note/{nid}'); page.wait_for_selector('#n-tools [data-act=bold]'); page.wait_for_timeout(400)
+    # (Phones show the second row of tools only while editing, since v30.5.)
+    page.locator('.ProseMirror p').first.click(); page.wait_for_selector('#n-fprops [data-act=colour]'); page.keyboard.press('End')
     # Shift+Home selects nothing in Chromium's phone emulation; select letter by letter.
     for _ in range(25): page.keyboard.press('Shift+ArrowLeft')
     page.locator('#n-fprops [data-act=colour]').click(); page.wait_for_selector('.cpick')

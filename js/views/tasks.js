@@ -7,7 +7,8 @@ import { state } from '../vault.js';
 import { displayTitle, regionColors } from '../model.js';
 import { icons } from '../icons.js';
 import { datePicker } from '../ui.js';
-import { allTasks, addTaskToDaily, isoToday, addDays, isoOf } from '../notework.js';
+import { allTasks, addTaskToDaily, isoToday, addDays, isoOf, dueLabel } from '../notework.js';
+import { findDue } from '../doc.js';
 import { taskRowHtml, bindTaskRows } from './today.js';
 
 export function mount(el, params, ctx) {
@@ -84,7 +85,7 @@ export function mount(el, params, ctx) {
         <button type="button" class="btn" id="tk-due">${icons.calendar({ size: 18 })}<span>${due ? new Date(`${due}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : 'Due date'}</span></button>
         <button type="submit" class="btn btn-primary btn-sm">Add</button>
       </form>
-      ${open.length ? body : html`<div class="empty"><p class="serif">No open tasks</p><p style="margin:0">Checklists in any note show up here: type [ ] or use the checklist button, in typed notes or text boxes on handwritten pages.</p></div>`}
+      ${open.length ? body : html`<div class="empty"><p class="serif">No open tasks</p><p style="margin:0">Checklists in any note show up here: type [ ] or use the checklist button in typed notes and text boxes, or draw a small square at the start of a handwritten line.</p></div>`}
       ${done.length ? html`<details class="done-group" ${showDone ? raw('open') : ''}><summary>${icons.chevron({ size: 16 })}${done.length} done this week</summary>
         <ul class="task-list">${done.map((t) => raw(String(taskRowHtml(t, { today }))))}</ul></details>` : ''}
     </div>`}`;
@@ -98,9 +99,11 @@ export function mount(el, params, ctx) {
       e.preventDefault();
       const text = $('#tk-in', el).value.trim();
       if (!text) return;
-      await addTaskToDaily(text, due);
+      // A date picked wins; else words like "tomorrow" or "by Friday" set it.
+      const said = due ? null : findDue(text);
+      await addTaskToDaily(text, due || said?.iso || null);
       due = null;
-      toast('Added to today’s note');
+      toast(said ? `Added to today’s note, due ${dueLabel(said.iso)}` : 'Added to today’s note');
     };
     const dg = el.querySelector('.done-group');
     if (dg) dg.addEventListener('toggle', () => { showDone = dg.open; });

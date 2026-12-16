@@ -10,7 +10,7 @@ import { onThisDay, worthAnotherLook } from '../resurface.js';
 import { icons } from '../icons.js';
 import { datePicker, labelPicker, openLinkedTitle } from '../ui.js';
 import { allTasks, setTask, dailyNote, ensureDaily, addTaskToDaily, isoToday, addDays, isoOf, dueLabel } from '../notework.js';
-import { docPlainText, docLabels } from '../doc.js';
+import { docPlainText, docLabels, findDue } from '../doc.js';
 import { noticesHtml, wireNotices } from './notices.js';
 
 const longDay = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
@@ -144,8 +144,10 @@ export function mount(el, params, ctx) {
       if (!text) return;
       inp.value = '';
       await flush();
-      await addTaskToDaily(text, day, day === isoToday() ? isoToday() : day);
-      toast('Added');
+      // Words like "tomorrow" or "by Friday" set the due date (else the day shown).
+      const said = findDue(text);
+      await addTaskToDaily(text, said?.iso || day, day === isoToday() ? isoToday() : day);
+      toast(said ? `Added, due ${dueLabel(said.iso)}` : 'Added');
     };
     drawInbox();
     drawTasks();

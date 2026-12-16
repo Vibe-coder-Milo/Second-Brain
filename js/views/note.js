@@ -138,6 +138,7 @@ function mountTyped(el, params, ctx) {
         <div id="n-head"></div>
         <div id="n-figs" class="note-figs"></div>
         <div class="rich-host" id="n-rich"></div>
+        <div id="n-tpl" class="tpl-row" hidden></div>
         </div>
         <section id="n-recs" class="note-recs" aria-label="Recordings" hidden></section>
         <div id="n-extra"></div>
@@ -274,6 +275,7 @@ function mountTyped(el, params, ctx) {
   }
 
   function drawDetails() {
+    drawTemplates();
     const n = note();
     const box = $('#n-details', el);
     if (!box || !n) return;
@@ -281,7 +283,7 @@ function mountTyped(el, params, ctx) {
     const regions = state.config.regions;
     const sealedMode = V.sealedState();
     box.innerHTML = `${html`<details class="note-details">
-      <summary>Details: region, type, tags, link, images</summary>
+      <summary>Details: region, type, keywords, link, images</summary>
       <div class="details-body">
         ${n.notebook ? html`<p class="hint">In the notebook ${state.notebooks.get(n.notebook)?.title || ''}. Its region comes from the notebook.</p>` : html`<div class="row2">
           <div class="field"><label for="e-region">Region</label><select id="e-region">
@@ -292,7 +294,7 @@ function mountTyped(el, params, ctx) {
             ${NOTE_TYPES.map((t) => html`<option value="${t.id}" ${n.type === t.id ? raw('selected') : ''}>${t.name}</option>`)}
           </select></div>
         </div>`}
-        <div class="field"><label for="e-tags">Tags</label><input id="e-tags" type="text" placeholder="Separate with commas" value="${n.tags.join(', ')}" autocapitalize="off"></div>
+        <div class="field"><label for="e-tags">Keywords</label><input id="e-tags" type="text" placeholder="Extra words search finds this note by, with commas between" value="${n.tags.join(', ')}" autocapitalize="off"></div>
         <div class="field"><label for="e-url">Link</label><input id="e-url" type="url" placeholder="https://" value="${n.url || ''}" autocapitalize="off" autocorrect="off"></div>
         <label class="btn btn-sm" style="align-self:flex-start">${icons.image({ size: 18 })}Add images above the text<input type="file" accept="image/*" multiple class="sr-only" id="e-add"></label>
         ${sealedMode === 'none'
@@ -471,7 +473,7 @@ function mountTyped(el, params, ctx) {
       editable: editing,
       font: n.font,
       placeholder: n.files.length ? 'Add your own words' : 'Write, or type / for headings, lists, labels and more',
-      onChange: () => markDirty(),
+      onChange: () => { markDirty(); drawTemplates(); },
       onOpenLink: (title) => openLinkedTitle(title, note(), ctx.navigate),
       pickLabel: (cb) => labelPicker(host, { title: 'Callout label' }).then(cb),
       pickDate: (cur, cb) => datePicker(host, cur).then((d) => cb(d === undefined ? undefined : d)),
@@ -496,9 +498,10 @@ function mountTyped(el, params, ctx) {
       startEditing(pos?.pos, { anchor: { el: block, top: block.getBoundingClientRect().top } });
     });
     setupBar();
+    drawTemplates();
     if (editing) {
       document.body.classList.add('editing');
-      if (focusWhenReady) { focusWhenReady = false; editor.commands.focus('start'); } else if (id === 'new' && !n.title) setTimeout(() => $('#n-title', el)?.focus(), 50);
+      if (focusWhenReady) { focusWhenReady = false; editor.commands.focus('start'); } else if (id === 'new' && !n.title) setTimeout(() => { if (!editor?.isFocused && !$('#n-title', el)?.value) $('#n-title', el)?.focus(); }, 50);
     }
     drawOutline();
     await applyPageMode();
@@ -798,7 +801,15 @@ function mountTyped(el, params, ctx) {
     drawDetails();
     drawConnections();
     setupBar();
+    // On phones the second row of tools appears now: keep the words where
+    // they were (scroll by what it added, with room at the end if needed).
+    const rich = $('#n-rich', el);
+    const before = rich?.getBoundingClientRect().top;
     document.body.classList.add('editing');
+    if (rich && !anchor && !title) {
+      const d = rich.getBoundingClientRect().top - before;
+      if (d > 0.5) scrollKeep(rich, d);
+    }
     const t = title && $('#n-title', el);
     if (t) {
       t.focus();
@@ -812,13 +823,33 @@ function mountTyped(el, params, ctx) {
         if (!anchor.el.isConnected) return;
         const d = anchor.el.getBoundingClientRect().top - anchor.top;
         if (Math.abs(d) < 1) return;
-        const sc = scrollBox(anchor.el);
-        if (sc === document.scrollingElement) window.scrollBy(0, d); else sc.scrollTop += d;
+        scrollKeep(anchor.el, d);
       };
       keep();
       // Pages are laid out again on the next frame: check once more after it.
       requestAnimationFrame(() => requestAnimationFrame(keep));
     }
+  }
+
+  // Scroll the note's box by d px; a short note gets room at the end first
+  // (taken away when editing stops), so the words can stay where they were.
+  function scrollKeep(node, d) {
+    let sc = scrollBox(node);
+    if (d > 0) {
+      const left = sc.scrollHeight - sc.clientHeight - sc.scrollTop;
+      if (left < d) {
+        let room = el.querySelector('.edit-room');
+        if (!room) { room = document.createElement('div'); room.className = 'edit-room'; room.setAttribute('aria-hidden', 'true'); el.appendChild(room); }
+        room.style.height = `${(parseFloat(room.style.height) || 0) + Math.ceil(d - left) + 1}px`;
+        sc = scrollBox(node); // the room may make the note's own box the one that scrolls
+        // A note shorter than the screen first fills the screen: add a screenful.
+        if (sc.scrollHeight - sc.clientHeight - sc.scrollTop < d) {
+          room.style.height = `${parseFloat(room.style.height) + sc.clientHeight}px`;
+          sc = scrollBox(node);
+        }
+      }
+    }
+    if (sc === document.scrollingElement) window.scrollBy(0, d); else sc.scrollTop += d;
   }
 
   // The scrolling box the note sits in (the page, or a notebook's pane).
@@ -835,6 +866,7 @@ function mountTyped(el, params, ctx) {
     if (id === 'new') { ctx.back(); return; }
     editing = false;
     document.body.classList.remove('editing');
+    el.querySelector('.edit-room')?.remove();
     editor?.setEditable(false);
     $('#n-edit', el).textContent = 'Edit';
     $('#n-edit', el).classList.remove('btn-primary');
@@ -858,6 +890,36 @@ function mountTyped(el, params, ctx) {
   async function flush(force = false) {
     saveSoon.cancel();
     if (dirty || force) await persist(force);
+  }
+
+  // A new, empty note offers templates under the text (meeting, lecture...):
+  // one tap fills in the headings and, if it has none yet, the title.
+  function drawTemplates() {
+    const box = $('#n-tpl', el);
+    if (!box) return;
+    const n = note();
+    const empty = editor && editing && !compact && n && !n.daily && !editor.getText().trim() && editor.state.doc.childCount <= 1 && !n.files.length;
+    if (!empty) { box.hidden = true; box.innerHTML = ''; return; }
+    if (!box.hidden && box.innerHTML) return;
+    import('../templates.js').then(({ TEMPLATES, fromTemplate }) => {
+      if (!editor || editor.getText().trim()) return;
+      box.innerHTML = `${html`<span class="tpl-hint">Start from a template</span>${TEMPLATES.map((t) => html`<button type="button" class="chip sm" data-tpl="${t.id}">${t.name}</button>`)}`}`;
+      box.hidden = false;
+      box.querySelectorAll('[data-tpl]').forEach((b) => {
+        b.onclick = () => {
+          const t = fromTemplate(b.dataset.tpl);
+          if (!t || !editor) return;
+          const ti = $('#n-title', el);
+          if (ti && !ti.value.trim() && t.title) { ti.value = t.title; ti.dispatchEvent(new Event('input')); }
+          editor.commands.setContent(t.doc, true);
+          // Cursor in the first empty line, under the first heading.
+          let at = null;
+          editor.state.doc.descendants((nd, pos) => { if (at == null && nd.type.name === 'paragraph' && !nd.content.size) at = pos + 1; return at == null; });
+          editor.commands.focus(at ?? 'end');
+          drawTemplates();
+        };
+      });
+    });
   }
 
   async function persist() {

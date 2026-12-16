@@ -88,7 +88,7 @@ through a private GitHub repo. Everything is encrypted on the device.
   - models: transformers and onnxruntime (`ort/`) with the model files;
   - OCR: tesseract.
 - **Service worker** (`sw.js`):
-  - Bump `VERSION` (`sb-vN`; currently `sb-v30.4`; `appupdate.newerFirst` sorts 29.10 after 29.9; small follow-ups can be `.1`, `.2` as the owner asked) on every release.
+  - Bump `VERSION` (`sb-vN`; currently `sb-v30.5`; `appupdate.newerFirst` sorts 29.10 after 29.9; small follow-ups can be `.1`, `.2` as the owner asked) on every release.
   - Add every new JS/CSS file to `SHELL`, or it won't work offline.
   - The app shows an update bar (`js/appupdate.js`). Since `sb-v30.2` a new
     version installs fresh (`cache: 'reload'`), then WAITS: Update now (or the
@@ -375,6 +375,33 @@ through a private GitHub repo. Everything is encrypted on the device.
     sends them (`urgent`). `state.sync.held` drives the status line. Before
     30.3 a page went up whole after every 4 s pause (about 10x its size in
     the GitHub copy). `t6x`.
+- **Drawn checkboxes** (`handwriting.js` `findBoxes`/`boxTasks`, since
+  `sb-v30.5`): a one-stroke square (closed, 12 to 90 units, square corners:
+  a point within 0.16 of its size from each corner, which a circle never
+  has; 85% of points near the edges) or a snapped `rect` is a box; strokes
+  centred inside it are ticks. `groupLines` leaves boxes and ticks out
+  (so lines with them got new keys and were read again once). `inkSummary`
+  adds `{ tid: 'k-<stroke id>', stroke, text, checked, doneAt, due, page }`
+  for the writing line just right of each box (words from `n.hw`, else
+  "Handwritten task, page N"; due from `findDue`). `setTask` on one draws a
+  tick with the box's pen or removes (and tombs) the ticks; a due change
+  throws a plain message (write the date on the line).
+- **Dates in words** (`doc.findDue(text, today)`): today/tonight, tomorrow,
+  the day after tomorrow, weekdays (short names only after on/by/this/next/
+  before/due; "next Fri" = in next week, weeks from Monday), next week
+  (Monday), this weekend, end of the week/month, in N days/weeks, "16 Dec",
+  "Dec 16", "16/12" (day first; more than a month past = next year).
+  Used by `AutoDue` in rich.js (checklist items, on leaving the item, only
+  words typed then; Undo sets `taskItem.attrs.autoDue = 'no'`), the Today
+  and Tasks quick boxes and drawn tasks.
+- **#labels** (`HashLabels` in rich.js): `#word` + space/punctuation becomes
+  a `labelChip`; `labelForName` finds a label by name (any case, `-`/`_` =
+  space) or makes one in an unused `LABEL_COLORS` colour (`saveConfig`
+  sets `state.config` before it writes, so the chip has its name at once);
+  one made this way and unused 4 s later is removed (`dropIfUnused`).
+  `mdToDoc` turns `#Name` of an existing label into a chip (never makes
+  one, so viewing old notes changes nothing). `n.tags` is called
+  "Keywords" in the UI; "tags" no longer appears.
 - **Organiser:** classifies by exemplar phrases (0.6 × best + 0.4 × second).
   The thresholds come from measurements. Re-measure if you change them.
 - **iOS Safari:**
@@ -1037,6 +1064,36 @@ date, 13 suggest a handwritten note's name from its first line, 17 one row
 of tools while reading a typed note on the phone, 18 templates, 19 iPad
 keyboard shortcuts (⌘K, ⌘N), 20 a drawn box at a line's start becomes a task.
 Seen, not changed: nonsense searches still get "close in meaning" results.
+
+### 16 Dec 2026, later (`sb-v30.5`: the rest of the hands-on review)
+
+The owner said "Ok start on 30.5" after 30.4: the review items not in 30.4
+(11 to 13, 17 to 20), all built; `t6z` covers each.
+1. (11) **#word becomes a label**; "Keywords" for `n.tags`, "labels" in the
+   search box (see "#labels" above).
+2. (12) **Dates written in a task set its due date**, with Undo in the
+   message (`toast(msg, { action })`, a button; see "Dates in words").
+3. (13) **Name from the first written line**: `inknote.js` `drawNameTip`
+   (`.name-tip` in `#iv-host`) for notes titled `Notes, …`/`Pictures, …`,
+   first line of page 1 with 3+ letters; × remembered per device
+   (`sb-name-tips`, ids only).
+4. (17) **Phones: one tool row while reading** a typed note (CSS:
+   `body:not(.editing) .note-bars #n-fprops`). The words still don't move
+   when editing starts (t5l's rule from Round 3): `startEditing` scrolls by
+   what the row added (`scrollKeep`, also used by the tap anchor), adding
+   `.edit-room` at the end of a short note (removed on Done). t5m and t6u
+   press Edit on phones before using the second row.
+5. (18) **Templates** (`js/templates.js`, in SHELL): Meeting, One-on-one,
+   Weekly review, Lecture, Project, Book or article, offered in `#n-tpl`
+   under an empty typed note while editing (`drawTemplates`). A new note no
+   longer moves the cursor to the title if the editor already has it.
+6. (19) **Keyboard shortcuts** (`app.js` `startShortcuts`): ⌘/Ctrl+K
+   search (#/notes, `#nq` focused), ⌘N or ⌘⌥N new typed note (in the
+   notebook shown), ⌘/ the list (`.keys`). Chromium keeps ⌘N/Ctrl+N for
+   itself, hence ⌘⌥N; whether Safari on iPad passes ⌘N to a Home Screen app
+   is for the owner to confirm.
+7. (20) **Drawn boxes are tasks** (see "Drawn checkboxes").
+The Safari-engine set couldn't run (download blocked in this session).
 
 ## Ideas noted, not requested
 

@@ -104,11 +104,23 @@ export function debounce(fn, ms) {
 }
 
 let toastTimer;
-export function toast(msg, { ms = 2600 } = {}) {
+// A short message at the bottom. `action: { label, run }` adds a button
+// (such as Undo); the message then stays a little longer.
+export function toast(msg, { ms = 2600, action = null } = {}) {
   const el = document.getElementById('toast');
   if (!el) return;
   ms = Math.max(ms, Math.min(9000, String(msg || '').length * 55)); // long messages stay long enough to read
   el.textContent = msg;
+  el.classList.toggle('has-act', !!action);
+  if (action) {
+    ms = Math.max(ms, 6000);
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'toast-act';
+    b.textContent = action.label;
+    b.onclick = () => { el.classList.remove('show'); clearTimeout(toastTimer); action.run(); };
+    el.append(' ', b);
+  }
   el.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.remove('show'), ms);

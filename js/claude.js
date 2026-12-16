@@ -252,7 +252,7 @@ export function describeUpdate(u) {
   if (u.setTitle) parts.push(`rename to “${u.setTitle}”`);
   if (u.appendBody) parts.push('add new points');
   if (u.addLinks.length) parts.push(`link ${u.addLinks.length} note${u.addLinks.length === 1 ? '' : 's'}`);
-  if (u.addTags.length) parts.push(`tag ${u.addTags.join(', ')}`);
+  if (u.addTags.length) parts.push(`add keywords ${u.addTags.join(', ')}`);
   if (u.setType) parts.push(`mark as ${typeName(u.setType).toLowerCase()}`);
   return { title: n ? displayTitle(n) : u.id, what: parts.join(', ') || 'no change' };
 }

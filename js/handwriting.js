@@ -15,9 +15,90 @@ export const handOn = () => state.device?.readHand !== false;
 // Strokes that could be writing: pen strokes, not highlighter or snapped shapes.
 const writing = (s) => s.t !== 'hl' && !s.shape && (s.pts?.length || 0) >= 3;
 
+// ---- Drawn checkboxes --------------------------------------------------------
+
+// A small square drawn at the start of a line of writing (in one stroke, or
+// a snapped rectangle) is a checkbox: the line becomes a task, and a tick or
+// cross drawn inside the square marks it done. Squares and ticks are left out
+// of the writing lines, so they aren't read as letters.
+const rawBox = (s) => {
+  let x0 = Infinity; let y0 = Infinity; let x1 = -Infinity; let y1 = -Infinity;
+  for (let i = 0; i < s.pts.length; i += 3) {
+    const x = s.pts[i]; const y = s.pts[i + 1];
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+};
+function looksLikeBox(s) {
+  if (s.t === 'hl' || (s.shape && s.shape !== 'rect') || (s.pts?.length || 0) < (s.shape ? 6 : 24)) return null;
+  const b = rawBox(s);
+  const m = Math.max(b.w, b.h);
+  if (b.w < 12 || b.h < 12 || m > 90 || b.w / b.h < 0.6 || b.w / b.h > 1.6) return null;
+  if (s.shape === 'rect') return b;
+  const n = s.pts.length / 3;
+  const P = (i) => [s.pts[i * 3], s.pts[i * 3 + 1]];
+  const [ax, ay] = P(0); const [bx, by] = P(n - 1);
+  if (Math.hypot(ax - bx, ay - by) > 0.35 * m) return null; // closed
+  // Square corners (a circle's line stays about 0.21 of its size from them).
+  const near = (cx, cy) => { for (let i = 0; i < n; i++) { const [x, y] = P(i); if (Math.hypot(x - cx, y - cy) < 0.16 * m) return true; } return false; };
+  if (![[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]].every(([cx, cy]) => near(cx, cy))) return null;
+  // The line keeps to the edges (not a letter crossing the middle).
+  const band = 0.22 * Math.min(b.w, b.h);
+  let edge = 0;
+  for (let i = 0; i < n; i++) { const [x, y] = P(i); if (Math.min(x - b.x, b.x + b.w - x, y - b.y, b.y + b.h - y) < band) edge++; }
+  return edge >= 0.85 * n ? b : null;
+}
+// [{ s, box, ticks: [strokes] }] and the ids to leave out of writing lines.
+export function findBoxes(strokes) {
+  const boxes = [];
+  for (const s of strokes || []) { const b = looksLikeBox(s); if (b) boxes.push({ s, box: b, ticks: [] }); }
+  const skip = new Set(boxes.map((x) => x.s.id));
+  if (!boxes.length) return { boxes, skip };
+  for (const s of strokes) {
+    if (skip.has(s.id) || s.t === 'hl' || !s.pts?.length) continue;
+    const b = rawBox(s);
+    const cx = b.x + b.w / 2; const cy = b.y + b.h / 2;
+    for (const x of boxes) {
+      const B = x.box; const pad = 0.15 * Math.max(B.w, B.h);
+      if (cx > B.x - pad && cx < B.x + B.w + pad && cy > B.y - pad && cy < B.y + B.h + pad && Math.max(b.w, b.h) < 1.7 * Math.max(B.w, B.h)) {
+        x.ticks.push(s); skip.add(s.id); break;
+      }
+    }
+  }
+  return { boxes, skip };
+}
+
+// The tasks on a page: a box with the line of writing just to its right.
+// The words come from the handwriting reading (hw), when there is one.
+export function boxTasks(strokes, hw, pageNo, findDue = null) {
+  const { boxes } = findBoxes(strokes);
+  if (!boxes.length) return [];
+  const lines = groupLines(strokes);
+  const read = new Map((hw?.lines || []).map((l) => [l.k, l.t]));
+  boxes.sort((a, b) => a.box.y - b.box.y);
+  return boxes.map(({ s, box, ticks }) => {
+    const cy = box.y + box.h / 2;
+    let best = null;
+    for (const L of lines) {
+      const gap = L.box.x - (box.x + box.w);
+      if (L.box.x < box.x + box.w * 0.4 || gap > Math.max(3 * box.w, 60)) continue;
+      if (Math.abs(L.box.y + L.box.h / 2 - cy) > Math.max(box.h, L.box.h) * 0.7) continue;
+      if (!best || gap < best.gap) best = { L, gap };
+    }
+    const text = best ? String(read.get(lineKey(best.L.ids)) || '').trim() : '';
+    const done = ticks.length > 0;
+    return {
+      tid: `k-${s.id}`, stroke: s.id, text: text || `Handwritten task, page ${pageNo}`,
+      checked: done, doneAt: done ? Math.max(...ticks.map((t) => t.at || 0)) || null : null,
+      due: (text && findDue?.(text)?.iso) || null,
+    };
+  });
+}
+
 // Group strokes into lines of writing: [{ ids, box, strokes }], top to bottom.
 export function groupLines(strokes) {
-  const items = strokes.filter(writing).map((s) => ({ s, b: strokeBox(s) }));
+  const { skip } = findBoxes(strokes);
+  const items = strokes.filter((s) => writing(s) && !skip.has(s.id)).map((s) => ({ s, b: strokeBox(s) }));
   if (!items.length) return [];
   const hs = items.map((i) => i.b.h).filter((h) => h > 6).sort((a, b) => a - b);
   const unit = Math.max(14, Math.min(120, hs[Math.floor(hs.length * 0.6)] || 30));

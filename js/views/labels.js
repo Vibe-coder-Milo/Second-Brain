@@ -60,7 +60,7 @@ export function mount(el, params, ctx) {
         })}
       </ul>
       ${hits.length > shown ? html`<button type="button" class="link-btn" data-more>Show ${hits.length - shown} more</button>` : ''}
-      ${!hits.length ? html`<div class="empty"><p class="serif">Nothing labelled ${sel.name} yet</p><p style="margin:0">Add a label from the sticker drawer on a handwritten page, or with the tag button or / menu in a typed note.</p></div>` : ''}` : html`<div class="empty"><p class="serif">No labels yet</p></div>`}
+      ${!hits.length ? html`<div class="empty"><p class="serif">Nothing labelled ${sel.name} yet</p><p style="margin:0">Add a label from the sticker drawer on a handwritten page, or with the tag button, the / menu or by typing #name in a typed note.</p></div>` : ''}` : html`<div class="empty"><p class="serif">No labels yet</p></div>`}
     </div>`}`;
     el.querySelectorAll('[data-l]').forEach((b) => { b.onclick = () => { cur = b.dataset.l; shown = PAGE_SIZE; ctx.navigate(`#/labels?l=${encodeURIComponent(cur)}`, { replace: true, silent: true }); draw(); }; });
     const more = el.querySelector('[data-more]');

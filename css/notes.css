@@ -337,6 +337,14 @@ body.inking { overscroll-behavior: none; }
 /* "150%" while zooming; a tap fits the page to the screen again. */
 .zoom-pill { position: absolute; top: 12px; left: 50%; z-index: 6; min-height: 36px; padding: 0 14px; border: 0; border-radius: 18px; background: var(--ink); color: var(--on-ink); font: 600 14px/1 var(--sans); font-variant-numeric: tabular-nums; cursor: pointer; transform: translateX(-50%); opacity: 0; pointer-events: none; transition: opacity 0.2s ease; }
 .zoom-pill.on { opacity: 0.92; pointer-events: auto; }
+/* Templates offered under an empty typed note. */
+.tpl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 18px 0 8px; }
+.tpl-row .tpl-hint { color: var(--muted); font: 500 14px/1.3 var(--sans); margin-right: 4px; }
+/* "Name it …" offer at the top of a handwritten note. */
+.name-tip { position: absolute; top: 12px; left: 50%; z-index: 5; transform: translateX(-50%); display: flex; align-items: center; max-width: calc(100% - 32px); border-radius: 20px; background: var(--ink); color: var(--on-ink); box-shadow: 0 4px 14px rgba(0,0,0,0.18); }
+.name-tip button { min-height: 40px; border: 0; background: none; color: inherit; font: 600 14px/1.2 var(--sans); cursor: pointer; }
+.name-tip .nt-use { padding: 0 6px 0 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.name-tip .nt-no { display: grid; place-items: center; width: 40px; opacity: 0.8; }
 .zoom-pill::after { content: ""; position: absolute; inset: -4px; }
 @media (min-width: 700px) { .ink-scroll { padding: 8px 24px 160px; } }
 .ink-page { position: relative; flex-shrink: 0; box-shadow: var(--paper-shadow); border-radius: 3px; background: #FFFFFF; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
@@ -1326,6 +1334,9 @@ td.tv-tags, td.tv-select { min-width: 150px; }
 .note-bars .ink-tools, .note-bars .ink-props { align-self: stretch; max-width: none; min-width: 0; margin: 0; }
 .note-bars .ink-tools { justify-content: space-between; }
 @media (max-width: 699px) { .note-bars { margin: 2px 0 6px; } }
+/* Phones: while reading a typed note only the top row of tools shows (the
+   row of font, size and colours comes with editing), so the words get the room. */
+@media (max-width: 699px) { body:not(.editing) .note-bars #n-fprops { display: none; } }
 /* A toolbar row that scrolls fades at the end with more to see. */
 .ink-tools.fade-r, .ink-props.fade-r { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); }
 .ink-tools.fade-l, .ink-props.fade-l { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent); }

@@ -17,6 +17,76 @@ function walk(node, fn, parents = []) {
   for (const c of node.content || []) walk(c, fn, [...parents, node]);
 }
 
+// ---- Dates written in words ---------------------------------------------------
+
+// The due date a task's words give, if any: "today", "tonight", "tomorrow",
+// "the day after tomorrow", "Friday" / "by Fri" (the coming one; today if it
+// is that day), "next Friday" (in next week), "this weekend" (Saturday),
+// "end of the week" (Friday), "end of the month", "next week" (Monday),
+// "in 3 days", "in 2 weeks", "16 Dec", "Dec 16", "16 December", "16/12"
+// (day first). A date that has passed by more than a month means next year.
+// Returns { iso, words } or null.
+const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+const DAY_SHORT = { sun: 0, mon: 1, tue: 2, tues: 2, wed: 3, thu: 4, thur: 4, thurs: 4, fri: 5, sat: 6 };
+const MONTHS_LONG = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+const monthOf = (w) => {
+  const k = w.toLowerCase().replace(/\.$/, '');
+  if (k.length < 3) return -1;
+  return MONTHS_LONG.findIndex((m) => m.startsWith(k));
+};
+const isoOfDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+export function findDue(text, today = isoToday()) {
+  const t = String(text || '');
+  const base = new Date(`${today}T12:00:00`);
+  const plus = (k) => { const d = new Date(base); d.setDate(d.getDate() + k); return isoOfDate(d); };
+  const hit = (re) => re.exec(t);
+  let m;
+  if ((m = hit(/\b(?:the\s+)?day\s+after\s+tomorrow\b/i))) return { iso: plus(2), words: m[0] };
+  if ((m = hit(/\b(?:today|tonight|this\s+(?:morning|afternoon|evening))\b/i))) return { iso: today, words: m[0] };
+  if ((m = hit(/\b(?:tomorrow|tmrw?|tmr)\b/i))) return { iso: plus(1), words: m[0] };
+  if ((m = hit(/\bin\s+(\d{1,2}|a|one|two|three|four|five|six|seven)\s+(day|days|week|weeks)\b/i))) {
+    const nums = { a: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7 };
+    const k = nums[m[1].toLowerCase()] ?? Number(m[1]);
+    return { iso: plus(/week/i.test(m[2]) ? k * 7 : k), words: m[0] };
+  }
+  const wd = base.getDay();
+  if ((m = hit(/\b(?:by\s+|before\s+)?(?:the\s+)?end\s+of\s+(?:the\s+|this\s+)?week\b/i))) return { iso: plus((5 - wd + 7) % 7), words: m[0] };
+  if ((m = hit(/\b(?:by\s+|before\s+)?(?:the\s+)?end\s+of\s+(?:the\s+|this\s+)?month\b/i))) {
+    const d = new Date(base.getFullYear(), base.getMonth() + 1, 0, 12);
+    return { iso: isoOfDate(d), words: m[0] };
+  }
+  if ((m = hit(/\bthis\s+weekend\b/i))) return { iso: plus((6 - wd + 7) % 7), words: m[0] };
+  if ((m = hit(/\bnext\s+week\b/i))) return { iso: plus(((1 - wd + 7) % 7) || 7), words: m[0] };
+  // Weekdays: full names on their own; short ones only after on/by/this/next/before.
+  const dayRe = /\b(?:(on|by|this|next|before|due)\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tues?|wed|thu(?:rs?)?|fri|sat)\b\.?/gi;
+  while ((m = dayRe.exec(t))) {
+    const w = m[2].toLowerCase();
+    const full = DAYS.indexOf(w);
+    if (full < 0 && !m[1]) continue;
+    const target = full >= 0 ? full : DAY_SHORT[w];
+    let k = (target - wd + 7) % 7;
+    if (m[1] && m[1].toLowerCase() === 'next') {
+      // The day in next week (weeks start on Monday).
+      const toMon = ((1 - wd + 7) % 7) || 7;
+      k = toMon + ((target + 6) % 7);
+    }
+    return { iso: plus(k), words: m[0].trim() };
+  }
+  // "16 Dec", "16th December", "Dec 16", "16/12".
+  const year = (mo, day) => {
+    let d = new Date(base.getFullYear(), mo, day, 12);
+    if (d.getMonth() !== mo) return null;
+    if ((base - d) / 86400000 > 31) d = new Date(base.getFullYear() + 1, mo, day, 12);
+    return isoOfDate(d);
+  };
+  const dm = /\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?([a-z]{3,9})\.?\b/gi;
+  while ((m = dm.exec(t))) { const mo = monthOf(m[2]); if (mo >= 0) { const iso = year(mo, +m[1]); if (iso) return { iso, words: m[0] }; } }
+  const md = /\b([a-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b/gi;
+  while ((m = md.exec(t))) { const mo = monthOf(m[1]); if (mo >= 0) { const iso = year(mo, +m[2]); if (iso) return { iso, words: m[0] }; } }
+  if ((m = hit(/(?:^|[\s(])(\d{1,2})\/(\d{1,2})(?![\d/])/))) { const iso = year(+m[2] - 1, +m[1]); if (iso && +m[2] >= 1 && +m[2] <= 12) return { iso, words: m[0].trim() }; }
+  return null;
+}
+
 // ---- Inline -----------------------------------------------------------------
 
 function inlineText(node, { md = false, labels = null } = {}) {

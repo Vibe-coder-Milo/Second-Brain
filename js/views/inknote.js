@@ -64,6 +64,7 @@ export function mount(el, params, ctx) {
     keepRecent(LAST_KEY, id, note()?.sealed ? null : pageId);
   };
   const favs = () => state.config.favColors || DEFAULT_FAVS;
+  const NAME_KEY = 'sb-name-tips';
 
   async function create() {
     const nb = params.notebook ? state.notebooks.get(params.notebook) : null;
@@ -185,6 +186,41 @@ export function mount(el, params, ctx) {
     applyLayers();
     showPage(pageIdx);
     bindPageTurns(surface.scroll);
+    drawNameTip();
+  }
+
+  // A note still called "Notes, 16 Dec" gets its first written line offered as
+  // a name once the handwriting has been read: one tap takes it, × keeps the
+  // name (remembered on this device, by note id only).
+  function suggestedName(n) {
+    if (!n || !/^(Notes|Pictures), \d/.test(n.title || '') || !n.pages.length) return '';
+    for (const l of n.hw?.[n.pages[0].id]?.lines || []) {
+      const t = String(l.t || '').trim().replace(/[\s.,;:]+$/, '');
+      if ((t.match(/\p{L}/gu) || []).length >= 3) return t.length > 60 ? `${t.slice(0, 59).trimEnd()}…` : t;
+    }
+    return '';
+  }
+  function drawNameTip() {
+    const host = $('#iv-host', el);
+    if (!host) return;
+    let said = null;
+    try { said = (JSON.parse(localStorage.getItem(NAME_KEY)) || {})[id]; } catch { /* private mode */ }
+    const name = said ? '' : suggestedName(note());
+    let tip = host.querySelector('.name-tip');
+    if (!name) { tip?.remove(); return; }
+    if (!tip) { tip = document.createElement('div'); tip.className = 'name-tip'; host.appendChild(tip); }
+    if (tip.dataset.name === name) return;
+    tip.dataset.name = name;
+    tip.innerHTML = String(html`<button type="button" class="nt-use">Name it “${name}”</button><button type="button" class="nt-no" aria-label="Keep the name">${icons.close({ size: 16 })}</button>`);
+    tip.querySelector('.nt-use').onclick = async () => {
+      tip.remove();
+      try {
+        await V.saveNote({ ...note(), title: name, titleAuto: false });
+        const nm = el.querySelector('.ink-name');
+        if (nm) nm.textContent = name;
+      } catch (e) { toast(plainError(e, 'Couldn’t rename this note.')); }
+    };
+    tip.querySelector('.nt-no').onclick = () => { keepRecent(NAME_KEY, id, 1); tip.remove(); };
   }
 
   // ---------- Turning pages ----------
@@ -1578,7 +1614,7 @@ export function mount(el, params, ctx) {
         }
       }
       if (evt.type === 'config') surface?.render();
-      if ((evt.type === 'note' || evt.type === 'remote') && evt.id === id) applyLayers();
+      if ((evt.type === 'note' || evt.type === 'remote') && evt.id === id) { applyLayers(); drawNameTip(); }
       if (evt.type === 'note' || evt.type === 'remote') {
         const rb = el.querySelector('[data-act=replay]');
         if (rb) rb.hidden = !n.recordings.length;

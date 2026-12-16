@@ -30,7 +30,7 @@ export function mount(main, params, ctx) {
         </div>
         <a class="btn btn-sm" href="#/note/new${region ? `?region=${region.id}` : ''}">${icons.plus({ size: 16 })}New note</a>
       </div>
-      <div class="search">${icons.search({ size: 18 })}<label class="sr-only" for="nq">Search notes</label><input id="nq" type="search" placeholder="Search notes, screenshots and tags" value="${q}" autocomplete="off" enterkeyhint="search"></div>
+      <div class="search">${icons.search({ size: 18 })}<label class="sr-only" for="nq">Search notes</label><input id="nq" type="search" placeholder="Search notes, screenshots and labels" value="${q}" autocomplete="off" enterkeyhint="search"></div>
       <div class="chips scroll" role="group" aria-label="Region">
         <a class="chip" href="#/notes${q ? `?q=${encodeURIComponent(q)}` : ''}" aria-pressed="${!region ? 'true' : 'false'}">All</a>
         ${regions.map((r) => html`<a class="chip" href="#/notes?region=${r.id}${q ? `&q=${encodeURIComponent(q)}` : ''}" aria-pressed="${region?.id === r.id ? 'true' : 'false'}"><span class="dot" style="background:${regionColors(r).dot}"></span>${r.name}</a>`)}
