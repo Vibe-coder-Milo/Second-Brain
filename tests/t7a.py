@@ -96,6 +96,22 @@ def steps(page):
     page.locator('#n-edit').click(); page.wait_for_timeout(400)
     assert J("[...document.querySelectorAll('#n-rich .tc-val')].map(x => x.textContent).includes('$57.00')")
     assert page.locator('#n-rich .tt-bar').count() == 0
+    # Show as: column E as money with 2 decimals; sort by price, largest first.
+    page.locator('#n-rich table tr:nth-child(2) td:nth-child(5)').click(); page.wait_for_timeout(400)
+    page.locator('#n-rich .tt-bar [data-tt=sum]').click(); page.wait_for_timeout(300)
+    page.locator('.popover [data-kind=money]').click(); page.wait_for_timeout(200)
+    page.locator('.popover [data-dec="2"]').click(); page.wait_for_timeout(200)
+    assert J("document.querySelector('.popover [data-kind=money]').getAttribute('aria-pressed')") == 'true'
+    page.keyboard.press('Escape'); page.wait_for_timeout(200)
+    page.locator('#n-rich table tr:nth-child(2) td:nth-child(2) p').click(); page.wait_for_timeout(300)
+    page.locator('#n-rich .tt-bar [data-tt=more]').click(); page.wait_for_timeout(300)
+    page.locator('.popover [data-sort=down]').click(); page.wait_for_timeout(400)
+    page.locator('#n-rich .ProseMirror > p').first.click(); page.wait_for_timeout(500)
+    rows = J("[...document.querySelectorAll('#n-rich table tr')].map(r => [...r.children].map(c => c.innerText.trim()))")
+    print('sorted, shown as money', rows)
+    assert [r[0] for r in rows] == ['Item', 'Pears', 'Apples', '', '', 'Total'], rows
+    assert rows[1][4] == '$42.00' and rows[2][4] == '$15.00' and rows[-1][4] == '$57.00', rows
+    assert rows[1][3] == '$6.50', 'row-by-row sums follow their row when sorted'
     print('typed tables OK')
 
     # 3. Handwritten tables: + Row / + Column, and sums from written numbers.
@@ -148,6 +164,14 @@ def steps(page):
     page.goto(BASE + '#/note/' + ink['id']); page.wait_for_selector('.ink-page canvas.ink-main'); page.wait_for_timeout(2500)
     t = tab(); print('after more writing:', t)
     assert t['vals'].get('3,2') == '$1' and t['vals'].get('4,0') == '$16', t
+    # Show as on a handwritten column: money, 2 decimals.
+    page.locator('#iv-tools [data-tool=move]').click(); page.wait_for_timeout(150)
+    page.mouse.click(r[0] + 790 * s, r[1] + 210 * s); page.wait_for_timeout(400)
+    page.locator('.sel-bar [data-sel=sum]').click(); page.wait_for_timeout(300)
+    page.locator('.popover [data-dec="2"]').click(); page.wait_for_timeout(1800)
+    page.keyboard.press('Escape')
+    t = tab(); print('shown with 2 decimals:', t)
+    assert t['vals'].get('1,2') == '$2.00' and t['vals'].get('4,2') == '$9.00', t
     if os.environ.get('SHOT'): page.screenshot(path=os.environ['SHOT'])
     print('handwritten tables OK')
 
@@ -158,6 +182,21 @@ def steps(page):
     assert res[1][3] == 'S$120', res
     assert res[2][3] == 'zero' and res[3][1] == 'loop' and res[3][3] == 'bad', res
     assert res[3][2] == '10%', res
+    # More spreadsheet sums, Show as, and words in curly quotes (the iPad's keyboard).
+    res = J(r"""(async () => { const T = await import('./js/tablecalc.js');
+      const g = [['Item', 'Type', 'Budget', 'Spent', 'Left', 'Use'],
+        ['Rice', 'Food', '$50', '$42', '=C-D', '=D/C'], ['Bus', 'Travel', '$30', '$35', '=C-D', '=D/C'], ['Fish', 'Food', '$20', '$12.50', '=C-D', '=D/C'],
+        ['', '=SUMIF(B2:B4,"Food",D2:D4)', '=COUNTIF(B2:B4, “food”)', '=AVERAGEIF(B2:B4,"Food",D2:D4)', '=IF(E3<0,"Over","OK")', '=IF(C3=0,0,D3/0)'],
+        ['', '=MEDIAN(D2:D4)', '=ROUNDUP(12.01,0)', '=SUMIF(D2:D4,">40")', '=AND(C2>40, D2<50)', '=COUNTA(A2:A4)'],
+        ['', '=XYZ(1)', '=A2&" and "&A3', '=ROUND(D4, 0)', '=MAX(C2:C4)-MIN(C2:C4)', '=E3']];
+      const f = g.map(r => r.map(() => '')); f[1][5] = f[2][5] = 'pct:'; f[3][5] = 'pct:1'; f[6][4] = 'money:2';
+      return { r: T.evalGrid(g, { body: 1, fmts: f }).map(r => r.map(x => x && (x.error || x.text))), same: [T.sameRow('=ROUND(B/C,2)'), T.sameRow('=SUM(B)'), T.sameRow('=SUMIF(B,"Food",D)')] }; })()""")
+    r_ = res['r']; print('functions:', r_[4:])
+    assert r_[1][5] == '84%' and r_[2][5] == '116.67%' and r_[3][5] == '62.5%', r_
+    assert r_[4][1:] == ['$54.50', '2', '$27.25', 'Over', 'zero'], r_[4]
+    assert r_[5][1:] == ['$35.00', '13', '$42', 'Yes', '3'], r_[5]
+    assert r_[6][1:] == ['fn', 'Rice and Bus', '$13', '$30.00', '−$5'], r_[6]
+    assert res['same'] == [True, False, False], res['same']
 
     print('OK')
 

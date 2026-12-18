@@ -666,7 +666,9 @@ export function mount(el, params, ctx) {
     let col = done.length ? done[done.length - 1] : o.cols - 1;
     for (;;) {
       const t = now();
-      const pick = await sumPicker(btn, { cols: t.cols, col, numeric: [...Array(t.cols).keys()].filter((c) => !t.calc?.[c]), current: t.calc?.[col] || '', total: !!t.total, pickCol: true, clear: !!t.calc?.[col] });
+      const here = col;
+      const onFormat = (f) => { const fmt = { ...(now().fmt || {}) }; if (f) fmt[here] = f; else delete fmt[here]; surface.updateTable(o.id, { fmt }); };
+      const pick = await sumPicker(btn, { cols: t.cols, col, numeric: [...Array(t.cols).keys()].filter((c) => !t.calc?.[c]), current: t.calc?.[col] || '', total: !!t.total, pickCol: true, clear: !!t.calc?.[col], fmt: t.fmt?.[col] || '', onFormat });
       if (!pick) return;
       if ('col' in pick) { col = pick.col; continue; }
       if ('total' in pick) surface.updateTable(o.id, pick.total ? { total: true, rows: t.rows + 1 } : { total: false });

@@ -1324,6 +1324,8 @@ export class InkSurface {
     const calc = Object.fromEntries(Object.entries(patchIn.calc ?? o.calc ?? {}).filter(([c, f]) => Number(c) < cols && f));
     Object.assign(o, { rows, cols, header: patchIn.header ?? o.header, h: rowH * rows, w: Math.min(PAGE_W - o.x - 10, colW * cols), t: Date.now() });
     if (Object.keys(calc).length) o.calc = calc; else delete o.calc;
+    const fmt = Object.fromEntries(Object.entries(patchIn.fmt ?? o.fmt ?? {}).filter(([c, f]) => Number(c) < cols && f));
+    if (Object.keys(fmt).length) o.fmt = fmt; else delete o.fmt;
     if (patchIn.total != null) { if (patchIn.total) o.total = true; else delete o.total; }
     if (!hasCalc(o)) delete o.vals;
     if (this.sel) this.sel.box = this.selBox();

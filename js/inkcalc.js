@@ -1,7 +1,8 @@
 // Sums in handwritten tables. A table on a handwritten page can work out a
 // column (`o.calc`: column number -> a sum like "=A-B", letters are columns,
 // a letter alone means the same row) and a total row (`o.total`: the last
-// row adds up each column with numbers). The numbers written in each cell are
+// row adds up each column with numbers) and show its answers a chosen way
+// (`o.fmt`: column number -> "Show as", tablecalc.readFmt). The numbers written in each cell are
 // read on this device (handwriting.js), the sums are done by tablecalc.js,
 // and the answers are kept on the table (`o.vals`: "row,col" -> text) so the
 // page, its pictures, exports and other devices show them without reading
@@ -83,7 +84,8 @@ export async function workOut(o, strokes) {
     texts.set(k, seen.get(key));
   }
   const grid = sumsGrid(o, texts);
-  const res = evalGrid(grid, { body, loose: true });
+  const fmts = grid.map((line, r) => line.map((_, c) => (r >= body ? o.fmt?.[c] || '' : '')));
+  const res = evalGrid(grid, { body, loose: true, fmts });
   const vals = {};
   res.forEach((line, r) => line.forEach((x, c) => {
     // (A total of a column of words comes out empty.)

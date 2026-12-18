@@ -588,6 +588,8 @@ const ShadedCell = TableCell.extend({
     return {
       ...this.parent?.(),
       background: { default: null, parseHTML: (el) => el.getAttribute('data-bg'), renderHTML: (a) => (a.background ? { 'data-bg': a.background, style: `background-color:${a.background}` } : {}) },
+      // How a sum's answer shows ("Show as": tablecalc.readFmt). Older app versions drop it.
+      fmt: { default: null, parseHTML: (el) => el.getAttribute('data-fmt'), renderHTML: (a) => (a.fmt ? { 'data-fmt': a.fmt } : {}) },
     };
   },
 });
@@ -596,6 +598,8 @@ const ShadedHeader = TableHeader.extend({
     return {
       ...this.parent?.(),
       background: { default: null, parseHTML: (el) => el.getAttribute('data-bg'), renderHTML: (a) => (a.background ? { 'data-bg': a.background, style: `background-color:${a.background}` } : {}) },
+      // How a sum's answer shows ("Show as": tablecalc.readFmt). Older app versions drop it.
+      fmt: { default: null, parseHTML: (el) => el.getAttribute('data-fmt'), renderHTML: (a) => (a.fmt ? { 'data-fmt': a.fmt } : {}) },
     };
   },
 });
@@ -695,19 +699,23 @@ const CELL = new Set(['tableCell', 'tableHeader']);
 export function tableGrid(table) {
   const grid = [];
   const cells = [];
+  const fmts = [];
   table.forEach((row, rOff) => {
     const line = [];
     const cl = [];
+    const fl = [];
     row.forEach((cell, cOff) => {
       cl[line.length] = { node: cell, off: 2 + rOff + cOff };
+      fl[line.length] = cell.attrs.fmt || '';
       line.push(cell.textContent);
       for (let k = 1; k < (cell.attrs.colspan || 1); k++) line.push('');
     });
     grid.push(line);
     cells.push(cl);
+    fmts.push(fl);
   });
   const header = table.firstChild?.firstChild?.type.name === 'tableHeader';
-  return { grid, cells, header, body: header ? 1 : 0 };
+  return { grid, cells, fmts, header, body: header ? 1 : 0 };
 }
 // A last row of totals (sums, none of them row by row) stays last.
 const totalRow = (line) => !!line && line.some(isFormula) && !line.some((t) => isFormula(t) && sameRow(t));
@@ -729,7 +737,7 @@ function tableCalcs(doc) {
     if (node.type.name !== 'table') return true;
     const g = tableGrid(node);
     const any = g.grid.some((r) => r.some(isFormula));
-    out.push({ pos, node, ...g, res: any ? evalGrid(g.grid, { body: g.body }) : null });
+    out.push({ pos, node, ...g, res: any ? evalGrid(g.grid, { body: g.body, fmts: g.fmts }) : null });
     return false;
   });
   calcCache.set(doc, out);
@@ -784,7 +792,8 @@ async function workItOut(editor, btn) {
   const hasTotal = last > t.body && totalRow(t.grid[last]);
   const current = t.grid.slice(t.body, hasTotal ? last : undefined).map((r) => r[col]).find(isFormula) || '';
   const { sumPicker } = await import('../calcpick.js');
-  const pick = await sumPicker(btn, { cols: width, col, numeric: numericCols(t), current, total: hasTotal });
+  const fmtNow = t.fmts.slice(t.body).map((r) => r[col]).find(Boolean) || '';
+  const pick = await sumPicker(btn, { cols: width, col, numeric: numericCols(t), current, total: hasTotal, fmt: fmtNow, onFormat: (f) => setColumnFmt(editor, col, f) });
   if (!pick) return;
   const st = editor.state;
   const tr = st.tr;
@@ -822,6 +831,52 @@ async function workItOut(editor, btn) {
   }
   if (tr.docChanged) editor.view.dispatch(tr);
   if (kept) toast(`Kept what was already in ${kept} cell${kept === 1 ? '' : 's'} of column ${colLetter(col)}`);
+}
+
+// "Show as" for a column: every cell under the header keeps it, so answers
+// copied down and new rows look the same.
+function setColumnFmt(editor, col, f) {
+  const t = tableAt(editor.state);
+  if (!t) return;
+  const tr = editor.state.tr;
+  for (let r = t.body; r < t.cells.length; r++) {
+    const cl = t.cells[r][col];
+    if (cl) tr.setNodeMarkup(t.pos + cl.off, undefined, { ...cl.node.attrs, fmt: f || null });
+  }
+  if (tr.docChanged) editor.view.dispatch(tr);
+}
+
+// Sort the rows under the header (a last row of totals stays last) by the
+// column the cursor is in: numbers and answers by size, words A to Z.
+export function sortTable(editor, down = false) {
+  const t = tableAt(editor.state);
+  if (!t || t.col < 0) return false;
+  const last = t.grid.length - 1;
+  const end = last > t.body && totalRow(t.grid[last]) ? last - 1 : last;
+  if (end - t.body < 1) return false;
+  const res = t.grid.some((l) => l.some(isFormula)) ? evalGrid(t.grid, { body: t.body }) : null;
+  const key = (r) => {
+    const x = res?.[r]?.[t.col];
+    const text = x ? x.text : t.grid[r][t.col] || '';
+    const n = x ? (x.v ?? parseNum(text)?.v) : parseNum(text)?.v;
+    return { n: Number.isFinite(n) ? n : null, s: String(text).trim().toLowerCase() };
+  };
+  const idx = [];
+  for (let r = t.body; r <= end; r++) idx.push({ r, k: key(r) });
+  idx.sort((a, b) => {
+    const A = a.k; const B = b.k;
+    if (!A.s !== !B.s) return A.s ? -1 : 1; // empty rows last
+    let d = A.n != null && B.n != null ? A.n - B.n : A.n != null ? -1 : B.n != null ? 1 : A.s.localeCompare(B.s, undefined, { numeric: true });
+    if (down) d = -d;
+    return d || a.r - b.r;
+  });
+  const rows = [];
+  t.node.forEach((row) => rows.push(row));
+  const order = [...rows.slice(0, t.body), ...idx.map((x) => rows[x.r]), ...rows.slice(end + 1)];
+  if (order.every((row, k) => row === rows[k])) return true;
+  const table = t.node.type.create(t.node.attrs, order, t.node.marks);
+  editor.view.dispatch(editor.state.tr.replaceWith(t.pos, t.pos + t.node.nodeSize, table));
+  return true;
 }
 
 function tableBarDom(ext) {
@@ -927,6 +982,7 @@ const TableCalc = Extension.create({
         if (!cl || cl.node.textContent.trim()) continue;
         const at = t.pos + cl.off;
         tr.replaceWith(at + 1, at + cl.node.nodeSize - 1, para(st.schema, f));
+        if (cell.attrs.fmt && !cl.node.attrs.fmt) tr.setNodeMarkup(at, undefined, { ...cl.node.attrs, fmt: cell.attrs.fmt });
         rows.push(r);
       }
       if (!rows.length) return;
@@ -965,7 +1021,7 @@ const TableCalc = Extension.create({
         let i = 0;
         while (i < gO.grid.length && gO.grid[i].join('\u0001') === gN.grid[i].join('\u0001')) i++;
         const line = gN.grid[i];
-        if (!line || line.some((x) => x.trim())) return null;
+        if (!line || line.some((x) => x.trim()) || i < gN.body) return null;
         const src = gN.grid[i - 1 >= gN.body ? i - 1 : i + 1];
         if (!src) return null;
         const tr = st.tr;
@@ -975,6 +1031,15 @@ const TableCalc = Extension.create({
           if (!cl || !isFormula(f) || !sameRow(f)) continue;
           const at = pNew + cl.off;
           tr.replaceWith(at + 1, at + cl.node.nodeSize - 1, para(st.schema, f));
+        }
+        // "Show as" too, for every column that has it.
+        const srcFmt = gN.fmts[i - 1 >= gN.body ? i - 1 : i + 1] || [];
+        for (let c = gN.cells[i].length - 1; c >= 0; c--) {
+          const cl = gN.cells[i][c];
+          if (!cl || !srcFmt[c]) continue;
+          const at = tr.mapping.map(pNew + cl.off);
+          const node = tr.doc.nodeAt(at);
+          if (node) tr.setNodeMarkup(at, undefined, { ...node.attrs, fmt: srcFmt[c] });
         }
         return tr.docChanged ? tr : null;
       },
