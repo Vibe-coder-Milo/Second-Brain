@@ -81,6 +81,7 @@ def steps(page):
     page.keyboard.press('Enter'); page.wait_for_selector('.popover [data-l]'); page.locator('.popover [data-l]').first.click(); page.wait_for_timeout(400)
     assert page.locator('.ProseMirror .callout, .ProseMirror [data-callout]').count() == 0 and page.locator('.ProseMirror [data-label], .ProseMirror .label-chip').count() >= 1
     page.locator('[data-act=insert]').first.click(); page.wait_for_selector('[data-ins=table]'); page.locator('[data-ins=table]').click(); page.wait_for_timeout(300)
+    page.locator('.ts-c[data-r="3"][data-c="3"]').click(); page.wait_for_timeout(300)  # 30.6: pick the size
     assert page.locator('.ProseMirror table').count() == 1
     page.screenshot(path=f'{OUT}/typed-insert-{tag}.png')
     print('OK feedback round')
