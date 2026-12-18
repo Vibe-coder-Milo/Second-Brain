@@ -1379,10 +1379,3 @@ td.tv-tags, td.tv-select { min-width: 150px; }
 .rich ul[data-type='taskList'] > li > label { width: max(1.5em, 24px); }
 /* Small controls in a screen's header share one height and shape. */
 .head-actions .region-select { min-height: 36px; border-radius: 10px; font-size: 14px; }
-
-/* Capture: a page brought in from the browser, and Paste link. */
-.cap-url-row { display: flex; gap: 8px; }
-.cap-url-row input { flex: 1; min-width: 0; }
-.cap-from { margin: 0 0 4px; font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; }
-.cap-from .label { margin-right: 6px; }
-.bm-link { cursor: grab; }

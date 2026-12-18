@@ -180,14 +180,6 @@ function bioSetup() {
 
 const COLOR_NAMES = REGION_COLOUR_NAMES;
 
-// The "Add to Second brain" bookmark: on the page being read it opens this
-// app's Capture in a new tab (no link back to that page: 'noopener'), with the
-// page's name, link and the words selected there.
-function bookmarklet() {
-  const app = `${location.origin}${location.pathname}`;
-  return `javascript:(()=>{const e=encodeURIComponent;window.open(${JSON.stringify(app)}+'#/capture?url='+e(location.href)+'&title='+e(document.title)+'&text='+e(String(getSelection()).slice(0,4000)),'_blank','noopener')})()`;
-}
-
 export function mount(main, params, ctx) {
   let editingSync = !state.device?.sync;
   let pwOpen = false;
@@ -213,7 +205,7 @@ export function mount(main, params, ctx) {
     main.innerHTML = `${html`<div class="page settings" style="gap:0">
       <div class="page-head" style="padding-bottom:12px"><h1 class="page-title">Settings</h1></div>
       <nav class="chips scroll set-jump" aria-label="Parts of Settings">
-        ${[['s-sync', 'Sync'], ['s-look', 'Look'], ['s-sec', 'Security'], ['s-sealed', 'Sealed notes'], ['s-regions', 'Regions'], ['s-labels', 'Labels'], ['s-ai', 'On-device intelligence'], ['s-web', 'From the browser'], ['s-backup', 'Backup'], ['s-about', 'This device']]
+        ${[['s-sync', 'Sync'], ['s-look', 'Look'], ['s-sec', 'Security'], ['s-sealed', 'Sealed notes'], ['s-regions', 'Regions'], ['s-labels', 'Labels'], ['s-ai', 'On-device intelligence'], ['s-backup', 'Backup'], ['s-about', 'This device']]
           .map(([id, name]) => html`<button type="button" class="chip" data-jump="${id}">${name}</button>`)}
       </nav>
 
@@ -338,15 +330,6 @@ export function mount(main, params, ctx) {
         <div class="btn-row"><button type="button" class="btn btn-sm" data-act="hand-all">Read handwriting in all notes</button></div>
       </section>
 
-      <section aria-labelledby="s-web">
-        <h2 id="s-web">Add from the browser</h2>
-        <p class="hint">Save the page you’re reading into Capture, with its name, link and any words you selected. Nothing is saved until you tap Save.</p>
-        <p class="hint"><strong>On a computer:</strong> drag this button to your bookmarks bar, then click it on any page.</p>
-        <div class="btn-row"><a class="btn bm-link" id="s-bm" href="${bookmarklet()}" draggable="true">Add to Second brain</a><button type="button" class="btn btn-sm" data-act="copy-bm">Copy it instead</button></div>
-        <p class="hint"><strong>On iPad and iPhone:</strong> in Safari tap Share, then Copy. In Second brain tap Capture, then Add link and Paste link. (Apple only lets App Store apps, like Notability, sit in the Share menu.)</p>
-        <p class="hint"><strong>On Android and Chromebooks:</strong> once Second brain is installed, it’s in the Share menu.</p>
-      </section>
-
       <section aria-labelledby="s-backup">
         <h2 id="s-backup">Backup</h2>
         <p class="hint">Download everything as one encrypted file. You’ll need your passphrase to restore it.</p>
@@ -369,9 +352,6 @@ export function mount(main, params, ctx) {
 
   function bind() {
     const on = (sel, fn) => main.querySelectorAll(sel).forEach((b) => { b.onclick = (e) => fn(b, e); });
-    // The bookmark only works from the bookmarks bar (it runs on the page you're reading).
-    on('#s-bm', (b, e) => { e.preventDefault(); toast('Drag this button to your bookmarks bar, then click it on a page you want to keep.'); });
-    on('[data-act=copy-bm]', async () => { await copyText(bookmarklet()); toast('Copied. Make a new bookmark and paste this as its address.'); });
     // The menu at the top: jump to that part of Settings.
     on('[data-jump]', (b) => document.getElementById(b.dataset.jump)?.closest('section')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
     const nbox = main.querySelector('#s-notices');

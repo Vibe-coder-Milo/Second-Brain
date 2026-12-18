@@ -11,7 +11,7 @@ import { registerSW } from './appupdate.js';
 import { closeAllSheets, passphraseSheet, closePopover, openSheet } from './ui.js';
 import { renderShell, refreshChrome } from './views/shell.js';
 import { renderUnlock, renderOnboarding } from './views/gate.js';
-import { openCapture, linkIn } from './views/capture.js';
+import { openCapture } from './views/capture.js';
 import * as MapView from './views/map.js';
 import * as InboxView from './views/inbox.js';
 import * as NotesView from './views/notes.js';
@@ -107,24 +107,8 @@ function currentChrome(name, params) {
   return CHROME[name] || name;
 }
 
-// A page from the browser: "#/capture?url=&title=&text=" (the bookmark in
-// Settings, or a share from the menu, see boot). Opens Capture filled in;
-// nothing is saved until Save, so a link from anywhere can't add a note.
-function takeShare() {
-  if (!/^#\/capture\b/.test(location.hash)) return null;
-  const q = new URLSearchParams(location.hash.split('?')[1] || '');
-  history.replaceState(null, '', '#/today');
-  let url = (q.get('url') || '').trim();
-  let text = (q.get('text') || '').trim();
-  if (!/^https?:\/\//i.test(url)) url = linkIn(text);
-  if (url && text.includes(url)) text = text.replace(url, '').replace(/\s{2,}/g, ' ').trim();
-  return { url: url.slice(0, 2000), title: (q.get('title') || '').trim().slice(0, 200), text: text.slice(0, 5000) };
-}
-
 function route() {
   if (state.status !== 'unlocked') return;
-  const share = takeShare();
-  if (share) { route(); ctx.openCapture(share); return; }
   if (silentHash && location.hash === silentHash) { silentHash = null; return; }
   silentHash = null;
   closePopover();
@@ -204,10 +188,6 @@ async function openBeside(btn) {
 }
 
 async function boot() {
-  // Shared from another app's share menu (Android, Chromebooks: the manifest's
-  // share_target opens the app with ?title=&text=&url=): on to Capture.
-  const q = new URLSearchParams(location.search);
-  if (['url', 'text', 'title'].some((k) => q.has(k))) history.replaceState(null, '', `${location.pathname}#/capture?${q}`);
   registerServiceWorker();
   await V.init();
   V.onLocalChange(() => scheduleSync());

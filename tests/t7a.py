@@ -1,5 +1,4 @@
-"""Version 30.6: tables you can grow and that work out sums, and adding pages
-from the browser.
+"""Version 30.6: tables you can grow and that work out sums.
 1. Typed notes: Insert > Table asks for the size (tap a square: 4 columns x 3
    rows). Under a table you're in: Row, Column, Work it out, More; columns
    show their letters.
@@ -11,10 +10,6 @@ from the browser.
 3. Handwritten tables: + Row and + Column in the selection bar; Work it out
    reads the numbers written in each cell and shows the answer in the sum
    column (the reading is stubbed here: the test can't write digits).
-4. From the browser: #/capture?url=&title=&text= opens Capture filled in
-   (nothing is saved until Save); a shared page (?url= on the app's address,
-   from the share sheet on Android/computers) lands there too; Settings has
-   the "Add to Second Brain" bookmark; Capture can paste a copied link.
 Run: python3 t7a.py [phone|ipad]"""
 import sys, re, os
 from dbg import *
@@ -155,39 +150,6 @@ def steps(page):
     assert t['vals'].get('3,2') == '$1' and t['vals'].get('4,0') == '$16', t
     if os.environ.get('SHOT'): page.screenshot(path=os.environ['SHOT'])
     print('handwritten tables OK')
-
-    # 4. From the browser.
-    before = J("(async () => (await import('./js/vault.js')).state.notes.size)()")
-    page.goto(BASE + '#/capture?url=' + 'https%3A%2F%2Fexample.org%2Farticle' + '&title=A%20good%20read&text=Words%20I%20picked')
-    page.wait_for_selector('#cap-url'); page.wait_for_timeout(300)
-    assert J("location.hash") == '#/today', 'the address is tidied'
-    assert J("document.getElementById('cap-url').value") == 'https://example.org/article'
-    assert J("document.getElementById('cap-title').textContent") == 'A good read'
-    assert J("document.getElementById('cap-text').value") == 'Words I picked'
-    assert J("(async () => (await import('./js/vault.js')).state.notes.size)()") == before, 'nothing saved yet'
-    page.locator('#cap-save').click(); page.wait_for_timeout(600)
-    got = J("(async () => { const V = await import('./js/vault.js'); const n = [...V.state.notes.values()].find(n => n.url === 'https://example.org/article'); return n && [n.title, n.body, n.inbox]; })()")
-    assert got == ['A good read', 'Words I picked', True], got
-    # A share from another app's menu: ?text= with the link inside.
-    page.goto(BASE.split('#')[0].rstrip('/') + '/?text=' + 'Look%20https%3A%2F%2Fexample.com%2Fx%20now' + '&title=Shared')
-    page.wait_for_selector('#p1, #unlock-pass, input[type=password]', timeout=15000)
-    page.locator('input[type=password]').first.fill(PASS); page.keyboard.press('Enter')
-    page.wait_for_selector('#cap-url', timeout=20000); page.wait_for_timeout(300)
-    assert J("document.getElementById('cap-url').value") == 'https://example.com/x'
-    assert J("document.getElementById('cap-text').value") == 'Look now'
-    assert J("location.search") == '', 'the shared words leave the address'
-    # Paste link (the iPad's way: Share > Copy in Safari).
-    if J("!!navigator.clipboard?.writeText"):
-        ok = J("navigator.clipboard.writeText('see https://example.net/page.').then(() => true, () => false)")
-        page.locator('#cap-url').fill('')
-        page.locator('#cap-paste').click(); page.wait_for_timeout(300)
-        if ok: assert J("document.getElementById('cap-url').value") == 'https://example.net/page', J("document.getElementById('cap-url').value")
-    page.keyboard.press('Escape'); page.wait_for_timeout(300)
-    # The bookmark in Settings.
-    page.goto(BASE + '#/settings'); page.wait_for_selector('#s-bm')
-    href = J("document.getElementById('s-bm').getAttribute('href')")
-    assert href.startswith('javascript:') and "#/capture?url=" in href and 'noopener' in href, href
-    print('from the browser OK')
 
     # 2b. Sums on their own (the engine).
     res = J(r"""(async () => { const T = await import('./js/tablecalc.js');

@@ -412,13 +412,6 @@ through a private GitHub repo. Everything is encrypted on the device.
   stroke middle inside the cell) with `readStrokes`, cached by stroke ids,
   `loose` number reading; turned tables aren't worked out. Tests stub
   `inkcalc.reader.read`. `t7a`.
-- **Add from the browser** (`sb-v30.6`): `#/capture?url=&title=&text=`
-  (Settings' bookmarklet, `window.open(..., 'noopener')`) and the manifest's
-  `share_target` (GET `./?title=&text=&url=`, turned into that hash in
-  `boot()`) open Capture filled in via `app.takeShare()`; nothing is saved
-  until Save (any site can link there). Capture's **Paste link** reads the
-  clipboard (iPad: Safari Share > Copy; iOS can't list a web app in the
-  share sheet). `t7a`.
 - **Dates in words** (`doc.findDue(text, today)`): today/tonight, tomorrow,
   the day after tomorrow, weekdays (short names only after on/by/this/next/
   before/due; "next Fri" = in next week, weeks from Monday), next week
@@ -1128,7 +1121,7 @@ The owner said "Ok start on 30.5" after 30.4: the review items not in 30.4
 7. (20) **Drawn boxes are tasks** (see "Drawn checkboxes").
 The Safari-engine set couldn't run (download blocked in this session).
 
-### 18 Dec 2026 (`sb-v30.6`: tables and adding from the browser)
+### 18 Dec 2026 (`sb-v30.6`: tables)
 
 The owner asked: (1) tables in notes were only 3 columns and needed easy
 adding of rows and columns, "check across all, including handwritten";
@@ -1141,9 +1134,13 @@ Built (see "Tables and sums" and "Add from the browser" above):
    Whiteboards have no tables (not asked; offer if wanted).
 2. Sums: typed (=B-C, copied down, totals, answers in exports) and
    handwritten (numbers written in cells read on the device).
-3. Browser: bookmark for computers, Paste link in Capture for iPad/iPhone,
-   share menu on Android/Chromebooks. Told the owner plainly that the iPad's
-   share sheet only lists App Store apps.
+3. Browser: built (a bookmark for computers, Paste link in Capture, the
+   Android share menu), then taken out before release at the owner's word
+   ("Then i dont need this"): it saved only the link, not the page, since the
+   app talks to GitHub alone. The way to keep a whole page: Safari screenshot
+   > Full Page > Save PDF to Files, then Mark up a document. The iPad share
+   sheet only lists App Store apps. Don't bring it back unless asked (it's in
+   commit 0617747 if wanted).
 Also: Capture's save error goes through `plainError`. Test `t7a`.
 
 ## Ideas noted, not requested
