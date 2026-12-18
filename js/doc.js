@@ -4,6 +4,8 @@
 // A typed note keeps its rich document in `doc`. `body` always holds a Markdown
 // copy, which is what search, links, Claude requests and exports read.
 
+import { jsonTableResults } from './tablecalc.js';
+
 const DUE_RE = /📅\s?(\d{4}-\d{2}-\d{2})/;
 
 export const isoToday = () => {
@@ -170,7 +172,8 @@ function listMd(list, indent, labels) {
 }
 
 function tableMd(t, labels) {
-  const rows = (t.content || []).map((row) => (row.content || []).map((cell) => (cell.content || []).map((p) => inlineText(p, { md: true, labels })).join(' ').replace(/\|/g, '\\|').replace(/\n/g, ' ')));
+  const calc = jsonTableResults(t);
+  const rows = (t.content || []).map((row, r) => (row.content || []).map((cell, i) => (calc(r, i)?.text ?? (cell.content || []).map((p) => inlineText(p, { md: true, labels })).join(' ')).replace(/\|/g, '\\|').replace(/\n/g, ' ')));
   if (!rows.length) return '';
   const w = Math.max(...rows.map((r) => r.length));
   const pad = (r) => [...r, ...Array(w - r.length).fill('')];

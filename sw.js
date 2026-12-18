@@ -11,7 +11,7 @@
 // browser's 10-minute copy, and background refreshes mixed newer files into
 // the running version's cache.
 
-const VERSION = 'sb-v30.5';
+const VERSION = 'sb-v30.6';
 // The big libraries and AI models keep their own caches across app updates
 // (downloading them again each time would be slow). When a file in
 // vendor/tesseract, vendor/pdfjs, pdf-lib, vendor/models, vendor/ort or the
@@ -65,6 +65,7 @@ const SHELL = [
   './js/ai-worker.js',
   './js/ai.js',
   './js/app.js',
+  './js/calcpick.js',
   './js/appupdate.js',
   './js/boarddraw.js',
   './js/claude.js',
@@ -90,6 +91,7 @@ const SHELL = [
   './js/handwriting.js',
   './js/icons.js',
   './js/images.js',
+  './js/inkcalc.js',
   './js/clipimages.js',
   './js/docread.js',
   './js/docpages.js',
@@ -119,6 +121,7 @@ const SHELL = [
   './js/highlights.js',
   './js/ui.js',
   './js/util.js',
+  './js/tablecalc.js',
   './js/templates.js',
   './js/vault.js',
   './js/views/ask.js',

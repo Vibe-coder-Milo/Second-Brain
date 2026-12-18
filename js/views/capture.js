@@ -1,4 +1,9 @@
 // Capture sheet: a thought, screenshots/photos and/or a link, saved in seconds.
+// It also takes a page from the browser (`#/capture?url=&title=&text=`, from
+// the "Add to Second brain" bookmark or the share menu, see app.js): filled
+// in, nothing saved until Save. "Paste link" brings in a link copied in
+// Safari (Share > Copy), the iPad's way since a web app can't be in the
+// share menu there.
 
 import { html, $, toast, plainError } from '../util.js';
 import * as V from '../vault.js';
@@ -7,17 +12,23 @@ import { compressImage, looksLikeScreenshot } from '../images.js';
 import { openSheet } from '../ui.js';
 import { icons } from '../icons.js';
 
-export function openCapture({ files = [], text = '' } = {}, ctx) {
+// A link in some text (the share menu often sends it as words).
+const LINK = /https?:\/\/[^\s<>"']+/i;
+export const linkIn = (t) => String(t || '').match(LINK)?.[0]?.replace(/[).,;:!?]+$/, '') || '';
+
+export function openCapture({ files = [], text = '', url: url0 = '', title: title0 = '' } = {}, ctx) {
   const picked = []; // { file, url }
   let dest = '';
-  let showUrl = false;
+  const pageTitle = String(title0 || '').trim().slice(0, 200);
+  let showUrl = !!url0;
   let saving = false;
 
   const s = openSheet(`${html`<form id="cap" novalidate style="display:flex;flex-direction:column;gap:18px">
     <div class="sheet-head"><button type="button" class="btn btn-ghost side" data-cancel style="justify-content:flex-start;padding:0">Cancel</button><h2>Capture</h2><span class="side"></span></div>
     <div class="cap-kinds"><button type="button" class="btn" data-kind="note">${icons.lines({ size: 18 })}Typed note</button><button type="button" class="btn" data-kind="ink">${icons.pen({ size: 18 })}Handwritten</button><button type="button" class="btn" data-kind="board">${icons.board({ size: 18 })}Whiteboard</button><button type="button" class="btn" data-kind="pdf">${icons.pdf({ size: 18 })}Mark up a document</button></div>
     <div class="field"><label class="sr-only" for="cap-text">Thought</label>
-      <textarea id="cap-text" class="serif" rows="4" placeholder="What’s on your mind?">${text}</textarea></div>
+      ${pageTitle ? html`<p class="cap-from" id="cap-from"><span class="label">Page</span> <span id="cap-title">${pageTitle}</span></p>` : ''}
+      <textarea id="cap-text" class="serif" rows="4" placeholder="${url0 ? 'Add a thought, or save as it is' : 'What’s on your mind?'}">${text}</textarea></div>
     <div class="field" style="gap:10px">
       <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px"><span class="label">Screenshots and photos</span><span class="hint">Text is read on this device</span></div>
       <div class="shots" id="cap-shots"></div>
@@ -28,7 +39,7 @@ export function openCapture({ files = [], text = '' } = {}, ctx) {
       <button type="button" class="btn" style="flex:1" id="cap-scan">${icons.scan({ size: 18 })}Scan</button>
       <button type="button" class="btn" style="flex:1" id="cap-link-btn">${icons.link({ size: 18 })}Add link</button>
     </div>
-    <div class="field" id="cap-url-wrap" hidden><label for="cap-url">Link</label><input id="cap-url" type="url" placeholder="https://" autocapitalize="off" autocorrect="off"></div>
+    <div class="field" id="cap-url-wrap" ${url0 ? '' : 'hidden'}><label for="cap-url">Link</label><div class="cap-url-row"><input id="cap-url" type="url" placeholder="https://" autocapitalize="off" autocorrect="off" value="${url0}"><button type="button" class="btn" id="cap-paste">Paste link</button></div></div>
     <div class="field"><label for="cap-dest">Save to</label><select id="cap-dest">
       <option value="">Inbox, sort later</option>
       ${V.state.config.regions.map((r) => html`<option value="${r.id}">${r.name}</option>`)}
@@ -77,6 +88,12 @@ export function openCapture({ files = [], text = '' } = {}, ctx) {
     showUrl = !showUrl;
     $('#cap-url-wrap', el).hidden = !showUrl;
     if (showUrl) $('#cap-url', el).focus();
+  };
+  // A link copied elsewhere (Safari: Share > Copy). The iPad asks to paste.
+  $('#cap-paste', el).onclick = async () => {
+    let got = '';
+    try { got = linkIn(await navigator.clipboard.readText()); } catch { /* not allowed here */ }
+    if (got) { $('#cap-url', el).value = got; toast('Link added'); } else toast('No link copied. In Safari, tap Share, then Copy, and try again. Or paste it into the Link box.');
   };
   $('#cap-dest', el).onchange = (e) => {
     dest = e.target.value;
@@ -156,7 +173,7 @@ export function openCapture({ files = [], text = '' } = {}, ctx) {
       if (textVal || url || images.length <= 1) {
         const src = images.length ? (images[0].shot ? 'screenshot' : 'photo') : url && !textVal ? 'link' : 'thought';
         notes.push(newNote({ ...base, body: textVal, title: '', titleAuto: true, files: images.map(fileEntry), url: url || null, source: src }));
-        if (!textVal && url) notes[0].title = url.replace(/^https?:\/\/(www\.)?/, '').slice(0, 80);
+        if (pageTitle && url === url0.trim()) { notes[0].title = pageTitle.slice(0, 120); notes[0].titleAuto = false; } else if (!textVal && url) notes[0].title = url.replace(/^https?:\/\/(www\.)?/, '').slice(0, 80);
       } else {
         for (const im of images) notes.push(newNote({ ...base, files: [fileEntry(im)], source: im.shot ? 'screenshot' : 'photo' }));
       }
@@ -167,7 +184,7 @@ export function openCapture({ files = [], text = '' } = {}, ctx) {
       ctx.runOcr();
     } catch (ex) {
       console.error(ex);
-      err.textContent = ex.message || 'Couldn’t save. Try again.';
+      err.textContent = plainError(ex, 'Couldn’t save. Try again.');
       err.hidden = false;
       btn.disabled = false;
       btn.textContent = 'Try again';
@@ -177,6 +194,6 @@ export function openCapture({ files = [], text = '' } = {}, ctx) {
 
   addFiles(files);
   drawShots();
-  if (!files.length) requestAnimationFrame(() => ta.focus());
+  if (!files.length && !url0) requestAnimationFrame(() => ta.focus());
   return s;
 }

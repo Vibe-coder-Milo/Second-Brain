@@ -1,7 +1,7 @@
 // Formatting bar, "/" style menu and [[ autocomplete for typed notes and text
 // boxes. Buttons keep the editor focused so the keyboard stays up.
 
-import { html, raw, esc, toast, isWide, plainError } from '../util.js';
+import { html, raw, esc, toast, isWide, plainError, $ } from '../util.js';
 import { state } from '../vault.js';
 import * as V from '../vault.js';
 import { icons } from '../icons.js';
@@ -52,7 +52,8 @@ export async function runAction(editor, id, anchor, opts = {}) {
   if (st) { st.run(editor.chain().focus()).run(); return; }
   if (id === 'table') {
     if (editor.isActive('table')) return tableMenu(editor, anchor);
-    editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
+    const size = await tableSize(anchor);
+    if (size) editor.chain().focus().insertTable({ rows: size.rows, cols: size.cols, withHeaderRow: true }).run();
     return;
   }
   if (id === 'label') {
@@ -103,7 +104,41 @@ export async function runAction(editor, id, anchor, opts = {}) {
   if (id === 'page') opts.addPage?.();
 }
 
-function tableMenu(editor, anchor) {
+// Pick a table's size by tapping a square in a small grid (rows and columns
+// can be added later from the bar under the table).
+const SIZE_R = 8;
+const SIZE_C = 8;
+function tableSize(anchor) {
+  return new Promise((resolve) => {
+    let done = false;
+    const p = popover(anchor, `${html`<div class="pop-head">Table <span id="ts-n">3 columns × 3 rows</span></div>
+      <div class="ts-grid" role="grid" aria-label="Table size">${Array.from({ length: SIZE_R }, (_, r) => html`<div class="ts-row" role="row">${Array.from({ length: SIZE_C }, (__, c) => html`<button type="button" class="ts-c" role="gridcell" data-r="${r + 1}" data-c="${c + 1}" aria-label="${c + 1} columns, ${r + 1} rows"></button>`)}</div>`)}</div>
+      <p class="hint">Tap a size. Rows and columns can be added later too.</p>`}`, { label: 'Table size', width: 300, keepFocus: false, onClose: () => { if (!done) { done = true; resolve(null); } } });
+    const show = (rows, cols) => {
+      $('#ts-n', p.el).textContent = `${cols} column${cols === 1 ? '' : 's'} × ${rows} row${rows === 1 ? '' : 's'}`;
+      p.el.querySelectorAll('.ts-c').forEach((b) => b.classList.toggle('on', Number(b.dataset.r) <= rows && Number(b.dataset.c) <= cols));
+    };
+    show(3, 3);
+    // Keys: the arrows move, Enter takes the size (3 x 3 to start with).
+    p.el.querySelector('.ts-grid').addEventListener('keydown', (e) => {
+      const b = e.target.closest('.ts-c');
+      const d = { ArrowRight: [0, 1], ArrowLeft: [0, -1], ArrowDown: [1, 0], ArrowUp: [-1, 0] }[e.key];
+      if (!b || !d) return;
+      e.preventDefault();
+      const r = Math.max(1, Math.min(SIZE_R, Number(b.dataset.r) + d[0]));
+      const c = Math.max(1, Math.min(SIZE_C, Number(b.dataset.c) + d[1]));
+      p.el.querySelector(`.ts-c[data-r="${r}"][data-c="${c}"]`)?.focus();
+    });
+    p.el.querySelector('.ts-c[data-r="3"][data-c="3"]')?.focus({ preventScroll: true });
+    p.el.querySelectorAll('.ts-c').forEach((b) => {
+      b.onpointerenter = () => show(Number(b.dataset.r), Number(b.dataset.c));
+      b.onfocus = b.onpointerenter;
+      b.onclick = () => { done = true; resolve({ rows: Number(b.dataset.r), cols: Number(b.dataset.c) }); p.close(); };
+    });
+  });
+}
+
+export function tableMenu(editor, anchor) {
   const items = [
     ['Row above', (c) => c.addRowBefore()], ['Row below', (c) => c.addRowAfter()],
     ['Column left', (c) => c.addColumnBefore()], ['Column right', (c) => c.addColumnAfter()],

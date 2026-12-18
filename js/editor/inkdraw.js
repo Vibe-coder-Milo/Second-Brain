@@ -11,6 +11,7 @@ import { labelMap } from '../model.js';
 import { isDarkUI, darkInk, darkHighlight } from '../theme.js';
 import { pdfAreaReady } from '../pdfview.js';
 import { fontCss, fontIdsIn, loadFonts, BOX_FONT, BOX_SIZE, TEXT_SIZE } from '../fonts.js';
+import { jsonTableResults } from '../tablecalc.js';
 
 export { darkInk };
 
@@ -358,6 +359,41 @@ function rotated(ctx, o, fn) {
   ctx.restore();
 }
 
+// A handwritten table's sums (inkcalc.js): worked-out cells get a light wash
+// and the answer; the column's sum shows small in its top cell.
+function drawTableSums(ctx, o, c, rh, cw) {
+  const calc = o.calc || {};
+  const body = o.header ? 1 : 0;
+  const totalRow = o.total && o.rows - 1 > body ? o.rows - 1 : -1;
+  if (!Object.keys(calc).length && totalRow < 0) return;
+  ctx.fillStyle = `${c}0F`;
+  for (const k of Object.keys(calc)) { const col = Number(k); if (col < o.cols) ctx.fillRect(col * cw, body * rh, cw, (o.rows - body) * rh); }
+  if (totalRow >= 0) { ctx.fillStyle = `${c}14`; ctx.fillRect(0, totalRow * rh, o.w, rh); ctx.strokeStyle = c; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(0, totalRow * rh + 3); ctx.lineTo(o.w, totalRow * rh + 3); ctx.stroke(); }
+  ctx.save();
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = c;
+  const size = Math.max(14, Math.min(34, rh * 0.42));
+  ctx.font = `600 ${size}px ${fontCss('Overpass')}`;
+  for (const [k, text] of Object.entries(o.vals || {})) {
+    const [r, col] = k.split(',').map(Number);
+    if (r >= o.rows || col >= o.cols || !text) continue;
+    let t = text;
+    const room = cw - 20;
+    while (t.length > 1 && ctx.measureText(t).width > room) t = t.slice(0, -1);
+    if (t !== text) t = `${t.slice(0, -1)}…`;
+    ctx.fillText(t, col * cw + 10, r * rh + rh / 2 + 1);
+  }
+  ctx.font = `600 ${Math.max(11, Math.min(15, rh * 0.2))}px ${fontCss('Overpass')}`;
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'top';
+  ctx.globalAlpha = 0.75;
+  for (const [k, f] of Object.entries(calc)) {
+    const col = Number(k);
+    if (col < o.cols) ctx.fillText(String(f).replace(/^=/, '= ').replace(/-/g, '−').replace(/\*/g, '×').replace(/\//g, '÷'), (col + 1) * cw - 6, 5);
+  }
+  ctx.restore();
+}
+
 export function drawObject(ctx, o, { redraw } = {}) {
   if (o.type === 'table') {
     rotated(ctx, o, () => {
@@ -373,6 +409,7 @@ export function drawObject(ctx, o, { redraw } = {}) {
       ctx.stroke();
       ctx.lineWidth = 2;
       ctx.strokeRect(0, 0, o.w, o.h);
+      drawTableSums(ctx, o, c, rh, cw);
     });
     return;
   }
@@ -673,14 +710,17 @@ export function drawRichText(ctx, doc, x, y, width, { size = BOX_SIZE, font = BO
         const rows = b.content || [];
         const cols = Math.max(1, ...rows.map((r) => (r.content || []).length));
         const cw = pw / cols;
-        for (const r of rows) {
+        const calc = jsonTableResults(b);
+        for (const [ri, r] of rows.entries()) {
           const top = cy;
           let rowH = 0;
           (r.content || []).forEach((cell, ci) => {
             const save = cy;
             cy = top + size * 0.35;
             const head = cell.type === 'tableHeader';
-            for (const p of cell.content || []) cy += paragraph(runsOf(p, { ...st, bold: head, size: size * 0.92 }), px + ci * cw + size * 0.4, cw - size * 0.8);
+            const x = calc(ri, ci);
+            const ps = x ? [{ type: 'paragraph', content: x.text ? [{ type: 'text', text: x.text }] : [] }] : cell.content || [];
+            for (const p of ps) cy += paragraph(runsOf(p, { ...st, bold: head, size: size * 0.92 }), px + ci * cw + size * 0.4, cw - size * 0.8);
             rowH = Math.max(rowH, cy - top + size * 0.35);
             cy = save;
           });

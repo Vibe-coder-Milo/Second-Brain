@@ -199,6 +199,33 @@
 .rich th { background: var(--tint); font-family: var(--sans); font-weight: 700; font-size: 14px; text-align: left; }
 .rich td > p, .rich th > p { margin: 0; }
 .rich .selectedCell::after { content: ''; position: absolute; inset: 0; background: color-mix(in srgb, var(--focus) 16%, transparent); pointer-events: none; }
+.rich .tt-on { margin-bottom: 0.2em; }
+.rich .tt-col::before { content: attr(data-col); position: absolute; top: 1px; right: 4px; font: 700 10px/1 var(--sans); color: var(--muted); letter-spacing: 0.02em; pointer-events: none; }
+.rich .tt-bar { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 0.9em; user-select: none; -webkit-user-select: none; }
+.rich .tt-b { display: inline-flex; align-items: center; gap: 4px; min-height: 34px; padding: 0 11px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font: 600 13.5px var(--sans); cursor: pointer; }
+.rich .tt-b:hover { background: var(--tint); }
+.rich .tt-fx { font: 700 15px/1 var(--sans); color: var(--focus); }
+.rich .tc-hide { display: none; }
+.rich .tc-val { font-variant-numeric: tabular-nums; }
+.rich .tc-cell.tc-err .tc-val { color: var(--danger); font-weight: 700; }
+.rich .tc-editing { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 0.92em; }
+.rich .tc-preview { margin-left: 8px; color: var(--muted); font-family: var(--sans); font-size: 12.5px; white-space: nowrap; }
+.ts-grid { display: flex; flex-direction: column; gap: 4px; padding: 4px 8px 2px; }
+.ts-row { display: flex; gap: 4px; }
+.ts-c { flex: 1; aspect-ratio: 1; min-width: 0; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: var(--field); cursor: pointer; }
+.ts-c.on { background: color-mix(in srgb, var(--focus) 28%, var(--field)); border-color: var(--focus); }
+.popover .hint { padding: 4px 8px 6px; margin: 0; }
+.calc-quick { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+.calc-quick .pop-item { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; min-height: 50px; }
+.calc-quick .pop-item .muted { font-size: 12.5px; }
+.calc-cols { gap: 6px; }
+.calc-col { min-width: 36px; min-height: 36px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); color: var(--ink); font: 700 14px var(--sans); cursor: pointer; }
+.calc-col.on { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.sel-fx { font: 700 17px/1 var(--sans); }
+.calc-own { display: flex; flex-direction: column; gap: 6px; padding: 8px 8px 2px; border-top: 1px solid var(--line); margin-top: 4px; }
+.calc-own label { font-size: 13px; font-weight: 700; color: var(--muted); }
+.calc-row { display: flex; gap: 6px; }
+.calc-f { flex: 1; min-width: 0; min-height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); color: var(--ink); font: 15px 'JetBrains Mono', ui-monospace, monospace; }
 .rich [data-bg] { color: #1B2A38; }
 .ProseMirror-hideselection *::selection { background: transparent; }
 
@@ -1352,3 +1379,10 @@ td.tv-tags, td.tv-select { min-width: 150px; }
 .rich ul[data-type='taskList'] > li > label { width: max(1.5em, 24px); }
 /* Small controls in a screen's header share one height and shape. */
 .head-actions .region-select { min-height: 36px; border-radius: 10px; font-size: 14px; }
+
+/* Capture: a page brought in from the browser, and Paste link. */
+.cap-url-row { display: flex; gap: 8px; }
+.cap-url-row input { flex: 1; min-width: 0; }
+.cap-from { margin: 0 0 4px; font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; }
+.cap-from .label { margin-right: 6px; }
+.bm-link { cursor: grab; }

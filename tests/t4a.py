@@ -31,7 +31,8 @@ def steps(page):
     # label from the toolbar
     page.locator('#n-tools [data-act=label]').click(); page.wait_for_timeout(300)
     page.locator('.popover [data-l=follow-up]').click(); page.wait_for_timeout(200)
-    k.press('Enter'); k.type('/table'); page.wait_for_timeout(200); k.press('Enter'); page.wait_for_timeout(200)
+    k.press('Enter'); k.type('/table'); page.wait_for_timeout(200); k.press('Enter'); page.wait_for_timeout(300)
+    k.press('ArrowLeft'); k.press('Enter'); page.wait_for_timeout(200)  # size: 2 columns x 3 rows
     k.type('Option'); k.press('Tab'); k.type('Cost'); page.wait_for_timeout(1200)
     page.screenshot(path=f'{OUT}/a-editing.png', full_page=True)
     page.locator('#n-edit').click(); page.wait_for_timeout(800)

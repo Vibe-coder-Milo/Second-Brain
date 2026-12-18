@@ -175,6 +175,7 @@ export function mount(el, params, ctx) {
       pickLayer: (anchor) => pickLayer(anchor),
       readHandwriting: (strokes, box) => convertSheet(strokes, box),
       editTable: (o, btn) => tableSheet(btn, o),
+      workItOut: (o, btn) => tableSums(o, btn),
       onSelection: () => {},
       onTextEditing: (ed) => textEditing(ed),
       pickColour: (anchor, cb) => colourPop(anchor, cb),
@@ -654,6 +655,26 @@ export function mount(el, params, ctx) {
         if (a === 'record') record();
       };
     });
+  }
+
+  // "Work it out" on a handwritten table: a column that works out a sum from
+  // the numbers written in the others (read on this device), or a total row.
+  async function tableSums(o, btn) {
+    const { sumPicker } = await import('../calcpick.js');
+    const now = () => surface?.data.objects.find((x) => x.id === o.id) || o;
+    const done = Object.keys(o.calc || {}).map(Number);
+    let col = done.length ? done[done.length - 1] : o.cols - 1;
+    for (;;) {
+      const t = now();
+      const pick = await sumPicker(btn, { cols: t.cols, col, numeric: [...Array(t.cols).keys()].filter((c) => !t.calc?.[c]), current: t.calc?.[col] || '', total: !!t.total, pickCol: true, clear: !!t.calc?.[col] });
+      if (!pick) return;
+      if ('col' in pick) { col = pick.col; continue; }
+      if ('total' in pick) surface.updateTable(o.id, pick.total ? { total: true, rows: t.rows + 1 } : { total: false });
+      else if (pick.clear) { const calc = { ...t.calc }; delete calc[col]; surface.updateTable(o.id, { calc }); return; }
+      else surface.updateTable(o.id, { calc: { ...(t.calc || {}), [col]: pick.f } });
+      toast(handOn() ? 'Reading the numbers written in the table…' : 'Reading handwriting is off in Settings, so the numbers written in the table can’t be read.');
+      return;
+    }
   }
 
   // Choose a table size, then place it on the page.

@@ -15,6 +15,7 @@ import { labelDef, POSTIT_COLORS, postitColor, stickerDef } from '../stickers.js
 import { icons } from '../icons.js';
 import { tooltips } from '../ui.js';
 import { compressImage } from '../images.js';
+import { hasCalc, workOut } from '../inkcalc.js';
 
 const r2 = (v) => Math.round(v * 100) / 100;
 // A pen's smoothing and pressure settings, kept on each stroke it draws.
@@ -217,11 +218,13 @@ export class InkSurface {
     this.redoStack = [];
     this.layout();
     if (!keepScroll) this.scroll.scrollTop = 0;
+    this.sumsSoon(600);
   }
   replaceData(data) {
     // A newer copy arrived from another device while this page is open.
     this.data = { ...data, strokes: [...(data.strokes || [])], objects: sameLabelWidth(data.objects), tomb: [...(data.tomb || [])] };
     this.render();
+    this.sumsSoon();
   }
 
   // ---------- Layers ----------
@@ -463,7 +466,31 @@ export class InkSurface {
   undo() { this.restore(this.undoStack, this.redoStack); }
   redo() { this.restore(this.redoStack, this.undoStack); }
 
-  changed() { this.opts.onChange?.(this.data); }
+  changed() { this.opts.onChange?.(this.data); this.sumsSoon(); }
+
+  // Tables that work out sums: once the writing has paused, read the numbers
+  // in their cells and keep the answers on the table (inkcalc.js).
+  sumsSoon(ms = 1200) {
+    clearTimeout(this.sumTimer);
+    if (!this.data?.objects?.some(hasCalc)) return;
+    this.sumTimer = setTimeout(() => this.workOutSums().catch(() => {}), ms);
+  }
+  async workOutSums() {
+    const data = this.data;
+    let any = false;
+    for (const o of data.objects.filter(hasCalc)) {
+      const vals = await workOut(o, data.strokes);
+      if (!vals || this.data !== data) return;
+      const cur = data.objects.find((x) => x.id === o.id);
+      if (!cur || JSON.stringify(cur.vals || {}) === JSON.stringify(vals)) continue;
+      cur.vals = vals;
+      cur.t = Date.now();
+      any = true;
+    }
+    if (!any) return;
+    this.renderMain();
+    this.opts.onChange?.(this.data);
+  }
 
   // ---------- Input ----------
   toPage(e) {
@@ -1139,7 +1166,11 @@ export class InkSurface {
     bar.className = 'sel-bar';
     const items = [];
     if (one?.type === 'text') items.push(['edit', 'Edit text', icons.textbox()]);
-    if (one?.type === 'table' && this.opts.editTable) items.push(['table', 'Rows and columns', icons.table()]);
+    if (one?.type === 'table') {
+      items.push(['row+', 'Add row', icons.plus()], ['col+', 'Add column', icons.plus()]);
+      if (this.opts.workItOut) items.push(['sum', 'Work it out', raw('<span class="sel-fx">=</span>')]);
+      if (this.opts.editTable) items.push(['table', 'Rows and columns', icons.table()]);
+    }
     if (one?.type === 'postit') items.push(['edit', 'Edit', icons.postit()]);
     if (this.sel.strokes.size && this.opts.readHandwriting) items.push(['read', 'Convert to text', icons.type()]);
     if (this.sel.strokes.size || one?.type === 'image') items.push(['hl', 'Add to highlights', icons.highlighter()]);
@@ -1179,6 +1210,9 @@ export class InkSurface {
     const one = this.singleObject();
     if (act === 'edit' && one) { this.clearSelection(); this.edit(one); return; }
     if (act === 'table' && one) { this.opts.editTable?.(one, btn); return; }
+    if (act === 'row+' && one) { this.updateTable(one.id, { rows: one.rows + 1 }); return; }
+    if (act === 'col+' && one) { this.updateTable(one.id, { cols: one.cols + 1 }); return; }
+    if (act === 'sum' && one) { this.opts.workItOut?.(one, btn); return; }
     if (act === 'delete') { this.deleteSelection(); return; }
     if (act === 'copy') { this.copySelection(); toast('Copied'); return; }
     if (act === 'cut') { this.copySelection(); this.deleteSelection(); return; }
@@ -1287,7 +1321,11 @@ export class InkSurface {
     const colW = o.w / o.cols;
     const rows = Math.max(1, Math.min(20, patchIn.rows ?? o.rows));
     const cols = Math.max(1, Math.min(10, patchIn.cols ?? o.cols));
+    const calc = Object.fromEntries(Object.entries(patchIn.calc ?? o.calc ?? {}).filter(([c, f]) => Number(c) < cols && f));
     Object.assign(o, { rows, cols, header: patchIn.header ?? o.header, h: rowH * rows, w: Math.min(PAGE_W - o.x - 10, colW * cols), t: Date.now() });
+    if (Object.keys(calc).length) o.calc = calc; else delete o.calc;
+    if (patchIn.total != null) { if (patchIn.total) o.total = true; else delete o.total; }
+    if (!hasCalc(o)) delete o.vals;
     if (this.sel) this.sel.box = this.selBox();
     this.renderMain();
     this.drawSelection();

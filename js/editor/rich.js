@@ -19,6 +19,8 @@ import { darkInk, darkHighlight } from '../theme.js';
 import { FONTS, fontCss } from '../fonts.js';
 import { compressImage } from '../images.js';
 import { imagesIn } from '../clipimages.js';
+import { icons } from '../icons.js';
+import { isFormula, evalGrid, sameRow, colLetter, parseNum, ERRORS } from '../tablecalc.js';
 
 // The fonts live in fonts.js; re-exported for the toolbar and note screen.
 export { FONTS, fontCss };
@@ -681,6 +683,321 @@ const Suggest = Extension.create({
   },
 });
 
+// ---- Tables: sums, and a bar to add rows and columns -----------------------------
+
+// A cell that starts with "=" shows what it works out (tablecalc.js); the sum
+// itself shows while the cursor is in that cell. While the cursor is in a
+// table, its columns show their letters and a bar under it adds a row or a
+// column, puts a sum in a column ("Work it out") or opens the table menu.
+// A sum like =A-B typed in a cell is copied to the empty cells below it, and
+// a new row gets the sums of the row above.
+const CELL = new Set(['tableCell', 'tableHeader']);
+export function tableGrid(table) {
+  const grid = [];
+  const cells = [];
+  table.forEach((row, rOff) => {
+    const line = [];
+    const cl = [];
+    row.forEach((cell, cOff) => {
+      cl[line.length] = { node: cell, off: 2 + rOff + cOff };
+      line.push(cell.textContent);
+      for (let k = 1; k < (cell.attrs.colspan || 1); k++) line.push('');
+    });
+    grid.push(line);
+    cells.push(cl);
+  });
+  const header = table.firstChild?.firstChild?.type.name === 'tableHeader';
+  return { grid, cells, header, body: header ? 1 : 0 };
+}
+// A last row of totals (sums, none of them row by row) stays last.
+const totalRow = (line) => !!line && line.some(isFormula) && !line.some((t) => isFormula(t) && sameRow(t));
+// Columns with numbers in them (`sums` too: columns of sums count).
+const numericCols = (g, sums = false) => {
+  const out = [];
+  const w = Math.max(0, ...g.grid.map((r) => r.length));
+  for (let c = 0; c < w; c++) if (g.grid.slice(g.body).some((r) => (sums && isFormula(r[c])) || (!isFormula(r[c]) && parseNum(r[c])))) out.push(c);
+  return out;
+};
+
+const calcCache = new WeakMap();
+function tableCalcs(doc) {
+  let out = calcCache.get(doc);
+  if (out) return out;
+  out = [];
+  doc.descendants((node, pos) => {
+    if (node.isTextblock) return false;
+    if (node.type.name !== 'table') return true;
+    const g = tableGrid(node);
+    const any = g.grid.some((r) => r.some(isFormula));
+    out.push({ pos, node, ...g, res: any ? evalGrid(g.grid, { body: g.body }) : null });
+    return false;
+  });
+  calcCache.set(doc, out);
+  return out;
+}
+
+function tableAt(st) {
+  const $h = st.selection.$head;
+  for (let d = $h.depth; d > 0; d--) {
+    if ($h.node(d).type.name === 'table') {
+      const pos = $h.before(d);
+      const node = $h.node(d);
+      const g = tableGrid(node);
+      let row = -1;
+      let col = -1;
+      g.cells.forEach((line, r) => line.forEach((cl, c) => { const a = pos + cl.off; if (st.selection.head > a && st.selection.head < a + cl.node.nodeSize) { row = r; col = c; } }));
+      return { pos, node, ...g, row, col };
+    }
+  }
+  return null;
+}
+const cellText = (at) => at + 2; // inside the cell's first paragraph
+const para = (schema, text) => schema.nodes.paragraph.create(null, text ? schema.text(text) : null);
+
+function addRowEnd(editor) {
+  let t = tableAt(editor.state);
+  if (!t) return;
+  const last = t.grid.length - 1;
+  const r = totalRow(t.grid[last]) && last > t.body ? last - 1 : last;
+  editor.chain().focus().setTextSelection(cellText(t.pos + t.cells[r][0].off)).addRowAfter().run();
+  t = tableAt(editor.state);
+  const cl = t?.cells[r + 1]?.[0];
+  if (cl) editor.chain().focus().setTextSelection(cellText(t.pos + cl.off)).run();
+}
+function addColEnd(editor) {
+  let t = tableAt(editor.state);
+  if (!t) return;
+  const top = t.cells[0];
+  const c = top.length - 1;
+  editor.chain().focus().setTextSelection(cellText(t.pos + top[c].off)).addColumnAfter().run();
+  t = tableAt(editor.state);
+  const cl = t?.cells[0]?.[c + 1];
+  if (cl) editor.chain().focus().setTextSelection(cellText(t.pos + cl.off)).run();
+}
+
+async function workItOut(editor, btn) {
+  const t = tableAt(editor.state);
+  if (!t) return;
+  const width = Math.max(...t.grid.map((r) => r.length));
+  const col = t.col >= 0 ? t.col : width - 1;
+  const last = t.grid.length - 1;
+  const hasTotal = last > t.body && totalRow(t.grid[last]);
+  const current = t.grid.slice(t.body, hasTotal ? last : undefined).map((r) => r[col]).find(isFormula) || '';
+  const { sumPicker } = await import('../calcpick.js');
+  const pick = await sumPicker(btn, { cols: width, col, numeric: numericCols(t), current, total: hasTotal });
+  if (!pick) return;
+  const st = editor.state;
+  const tr = st.tr;
+  if ('total' in pick) {
+    if (pick.total) {
+      const nums = new Set(numericCols(t, true));
+      const cells = Array.from({ length: width }, (_, c) => {
+        const text = nums.has(c) ? `=SUM(${colLetter(c)})` : c === 0 ? 'Total' : '';
+        return st.schema.nodes.tableCell.create(null, para(st.schema, text));
+      });
+      tr.insert(t.pos + t.node.nodeSize - 1, st.schema.nodes.tableRow.create(null, cells));
+    } else {
+      let off = 1;
+      for (let i = 0; i < last; i++) off += t.node.child(i).nodeSize;
+      tr.delete(t.pos + off, t.pos + off + t.node.child(last).nodeSize);
+    }
+    editor.view.dispatch(tr);
+    editor.commands.focus();
+    return;
+  }
+  let kept = 0;
+  const end = hasTotal ? last - 1 : last;
+  for (let r = end; r >= t.body; r--) {
+    const cl = t.cells[r][col];
+    if (!cl) continue;
+    const was = cl.node.textContent.trim();
+    if (was && !isFormula(was)) { kept++; continue; }
+    const at = t.pos + cl.off;
+    tr.replaceWith(at + 1, at + cl.node.nodeSize - 1, para(st.schema, pick.f));
+  }
+  const head = t.header && t.cells[0][col];
+  if (head && pick.name && !head.node.textContent.trim()) {
+    const at = t.pos + head.off;
+    tr.replaceWith(at + 1, at + head.node.nodeSize - 1, para(st.schema, pick.name));
+  }
+  if (tr.docChanged) editor.view.dispatch(tr);
+  if (kept) toast(`Kept what was already in ${kept} cell${kept === 1 ? '' : 's'} of column ${colLetter(col)}`);
+}
+
+function tableBarDom(ext) {
+  const bar = document.createElement('div');
+  bar.className = 'tt-bar';
+  bar.contentEditable = 'false';
+  bar.innerHTML = `<button type="button" class="tt-b" data-tt="row" aria-label="Add a row">${icons.plus({ size: 15 })}Row</button>`
+    + `<button type="button" class="tt-b" data-tt="col" aria-label="Add a column">${icons.plus({ size: 15 })}Column</button>`
+    + '<button type="button" class="tt-b" data-tt="sum" aria-label="Work out a column: difference, total and more"><span class="tt-fx" aria-hidden="true">=</span>Work it out</button>'
+    + `<button type="button" class="tt-b" data-tt="more" aria-label="More table options">${icons.more({ size: 15 })}</button>`;
+  // Keep the cursor in the table for mouse clicks (touch taps must keep their click).
+  bar.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') e.preventDefault(); });
+  bar.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-tt]');
+    const editor = ext.editor;
+    if (!b || !editor?.isEditable) return;
+    e.preventDefault();
+    const kind = b.dataset.tt;
+    if (kind === 'row') addRowEnd(editor);
+    else if (kind === 'col') addColEnd(editor);
+    else if (kind === 'sum') await workItOut(editor, b);
+    else (await import('./toolbar.js')).tableMenu(editor, b);
+  });
+  return bar;
+}
+
+function tableDecos(st, ext) {
+  const editable = !!ext.editor?.isEditable;
+  const list = tableCalcs(st.doc);
+  if (!list.length) return DecorationSet.empty;
+  const head = st.selection.head;
+  const decos = [];
+  const span = (cls, text) => { const s = document.createElement('span'); s.className = cls; s.textContent = text; s.contentEditable = 'false'; return s; };
+  for (const t of list) {
+    const tEnd = t.pos + t.node.nodeSize;
+    if (editable && head > t.pos && head < tEnd) {
+      decos.push(Decoration.node(t.pos, tEnd, { class: 'tt-on' }));
+      t.cells[0].forEach((cl, c) => { if (cl) decos.push(Decoration.node(t.pos + cl.off, t.pos + cl.off + cl.node.nodeSize, { class: 'tt-col', 'data-col': colLetter(c) })); });
+      decos.push(Decoration.widget(tEnd, () => tableBarDom(ext), { side: -1, key: 'tt-bar', ignoreSelection: true, stopEvent: () => true }));
+    }
+    if (!t.res) continue;
+    t.cells.forEach((line, r) => line.forEach((cl, c) => {
+      const x = t.res[r]?.[c];
+      if (!cl || !x) return;
+      const from = t.pos + cl.off;
+      const to = from + cl.node.nodeSize;
+      const title = x.error ? ERRORS[x.error] : '';
+      if (editable && head > from && head < to) {
+        decos.push(Decoration.node(from, to, { class: 'tc-cell tc-editing' }));
+        const shown = x.error ? `? ${ERRORS[x.error]}` : x.text ? `= ${x.text}` : '';
+        if (shown) decos.push(Decoration.widget(to - 2, () => span('tc-preview', shown), { side: 1, key: `tcp:${shown}`, ignoreSelection: true }));
+      } else {
+        decos.push(Decoration.node(from, to, { class: x.error ? 'tc-cell tc-err' : 'tc-cell', title: title || cl.node.textContent }));
+        decos.push(Decoration.inline(from + 1, to - 1, { class: 'tc-hide' }));
+        decos.push(Decoration.widget(from + 2, () => span('tc-val', x.text), { side: -1, key: `tcv:${x.text}`, ignoreSelection: true }));
+      }
+    }));
+  }
+  return DecorationSet.create(st.doc, decos);
+}
+
+const calcKey = new PluginKey('tableCalc');
+const TableCalc = Extension.create({
+  name: 'tableCalc',
+  addProseMirrorPlugins() {
+    const ext = this;
+    const handled = new WeakSet();
+    const cellAround = ($p) => { for (let d = $p.depth; d > 0; d--) if (CELL.has($p.node(d).type.name)) return { pos: $p.before(d), node: $p.node(d) }; return null; };
+    // Which table and cells (by place, not position) a fill wrote, for Undo.
+    const undoFill = (view, where) => {
+      const t = tableCalcs(view.state.doc)[where.table];
+      if (!t) return;
+      const tr = view.state.tr;
+      for (const r of [...where.rows].sort((a, b) => b - a)) {
+        const cl = t.cells[r]?.[where.col];
+        if (!cl || cl.node.textContent.trim() !== where.f) continue;
+        const at = t.pos + cl.off;
+        tr.replaceWith(at + 1, at + cl.node.nodeSize - 1, para(view.state.schema, ''));
+      }
+      if (tr.docChanged) view.dispatch(tr);
+    };
+    const fillDown = (view, visit) => {
+      if (!view.editable) return;
+      const st = view.state;
+      const cell = st.doc.nodeAt(visit.pos);
+      if (!cell || !CELL.has(cell.type.name)) return;
+      const f = cell.textContent.trim();
+      if (!isFormula(f) || f === visit.start.trim() || !sameRow(f)) return;
+      const list = tableCalcs(st.doc);
+      const ti = list.findIndex((t) => visit.pos > t.pos && visit.pos < t.pos + t.node.nodeSize);
+      const t = list[ti];
+      if (!t) return;
+      let row = -1;
+      let col = -1;
+      t.cells.forEach((line, r) => line.forEach((cl, c) => { if (t.pos + cl.off === visit.pos) { row = r; col = c; } }));
+      if (row < t.body) return;
+      const last = t.grid.length - 1;
+      const end = totalRow(t.grid[last]) && last > row ? last - 1 : last;
+      const tr = st.tr;
+      const rows = [];
+      for (let r = end; r > row; r--) {
+        const cl = t.cells[r]?.[col];
+        if (!cl || cl.node.textContent.trim()) continue;
+        const at = t.pos + cl.off;
+        tr.replaceWith(at + 1, at + cl.node.nodeSize - 1, para(st.schema, f));
+        rows.push(r);
+      }
+      if (!rows.length) return;
+      view.dispatch(tr);
+      const where = { table: ti, col, rows, f };
+      toast(`Worked out for every row of column ${colLetter(col)}`, { action: { label: 'Undo', run: () => undoFill(view, where) } });
+    };
+    const later = (view, visit) => setTimeout(() => { try { if (!view.isDestroyed) fillDown(view, visit); } catch { /* editor closed */ } }, 0);
+    return [new Plugin({
+      key: calcKey,
+      state: {
+        init: () => ({ cur: null, left: null }),
+        apply(tr, v, _old, st) {
+          const cur = v.cur && { ...v.cur, pos: tr.mapping.map(v.cur.pos) };
+          const c = cellAround(st.selection.$head);
+          if (cur && c && c.pos === cur.pos) return { cur, left: null };
+          return { cur: c ? { pos: c.pos, start: c.node.textContent } : null, left: cur };
+        },
+      },
+      // A new row (Tab in the last cell, Row, Row above/below) gets the
+      // row-by-row sums of the row next to it.
+      appendTransaction(trs, old, st) {
+        if (!trs.some((x) => x.docChanged)) return null;
+        const $h = st.selection.$head;
+        let d = $h.depth;
+        while (d > 0 && $h.node(d).type.name !== 'table') d--;
+        if (!d) return null;
+        const pNew = $h.before(d);
+        const tNew = $h.node(d);
+        let pOld = pNew;
+        for (let i = trs.length - 1; i >= 0; i--) pOld = trs[i].mapping.invert().map(pOld);
+        const tOld = old.doc.nodeAt(pOld);
+        if (!tOld || tOld.type.name !== 'table' || tNew.childCount !== tOld.childCount + 1) return null;
+        const gN = tableGrid(tNew);
+        const gO = tableGrid(tOld);
+        let i = 0;
+        while (i < gO.grid.length && gO.grid[i].join('\u0001') === gN.grid[i].join('\u0001')) i++;
+        const line = gN.grid[i];
+        if (!line || line.some((x) => x.trim())) return null;
+        const src = gN.grid[i - 1 >= gN.body ? i - 1 : i + 1];
+        if (!src) return null;
+        const tr = st.tr;
+        for (let c = gN.cells[i].length - 1; c >= 0; c--) {
+          const f = (src[c] || '').trim();
+          const cl = gN.cells[i][c];
+          if (!cl || !isFormula(f) || !sameRow(f)) continue;
+          const at = pNew + cl.off;
+          tr.replaceWith(at + 1, at + cl.node.nodeSize - 1, para(st.schema, f));
+        }
+        return tr.docChanged ? tr : null;
+      },
+      view: () => ({
+        update(view) {
+          const s = calcKey.getState(view.state);
+          if (s?.left && !handled.has(s.left)) { handled.add(s.left); later(view, s.left); }
+        },
+      }),
+      props: {
+        decorations(st) { return tableDecos(st, ext); },
+        handleDOMEvents: {
+          blur(view) {
+            const s = calcKey.getState(view.state);
+            if (s?.cur) { const was = s.cur; later(view, { ...was }); was.start = view.state.doc.nodeAt(was.pos)?.textContent ?? was.start; }
+            return false;
+          },
+        },
+      },
+    })];
+  },
+});
+
 export function extensions({ placeholder = 'Write, or type / for styles' } = {}) {
   return [
     StarterKit.configure({
@@ -695,6 +1012,7 @@ export function extensions({ placeholder = 'Write, or type / for styles' } = {})
     TableRow,
     ShadedHeader,
     ShadedCell,
+    TableCalc,
     TextStyle,
     ToneColor,
     FontFamily,

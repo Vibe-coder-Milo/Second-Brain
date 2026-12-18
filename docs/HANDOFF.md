@@ -15,11 +15,11 @@ Open Claude Code on this repo (`Vibe-coder-Milo/Second-Brain`) and paste:
 `CLAUDE.md` loads by itself in every session. This file is not automatic, so
 ask for it by name.
 
-## Where things stand (16 Dec 2026, later)
+## Where things stand (18 Dec 2026)
 
 - Live app: https://vibe-coder-milo.github.io/Second-Brain/
-- Version: service worker `sb-v30.5` on `main` (16 Dec 2026: every item of the hands-on review is now built; 30.4 had A1 to A8 plus 9, 10, 14 to 16, 30.5 the rest: 11 to 13 and 17 to 20).
-- Tests: about 98 runs in Chromium (`cd tests && ./runall.sh`, about 30
+- Version: service worker `sb-v30.6` on `main` (18 Dec 2026: tables that grow and work out sums, typed and handwritten, and adding pages from the browser. Before that, 30.4 and 30.5 built every item of the hands-on review).
+- Tests: about 104 runs in Chromium (`cd tests && ./runall.sh`, about 30
   minutes) plus a set in Safari's engine (`./runall.sh --webkit`).
 - Everything the owner asked for so far is built. The list, by date, is in
   `CLAUDE.md` under "Requests from the owner".
