@@ -354,17 +354,17 @@ function wireBars(bars, editor, opts, kind) {
 // Today's note: one bar (above the keyboard on a phone).
 export function mountFormatBar(bar, editor, opts = {}) {
   const compact = !!opts.compact;
-  const B = (act, icon, label, extra = '') => html`<button type="button" class="fb" data-act="${act}" aria-label="${label}" ${raw(extra)}>${raw(icons[icon]({ size: 20 }))}</button>`;
+  const B = (act, icon, label, extra = '') => html`<button type="button" class="fb" data-act="${act}" aria-label="${label}" ${raw(tipAttrs(act))} ${raw(extra)}>${raw(icons[icon]({ size: 20 }))}</button>`;
   bar.innerHTML = `${html`
-    <button type="button" class="fb fb-text" data-act="style" aria-label="Text styles"><span id="fb-style">Body</span>${raw(icons.up({ size: 14 }))}</button>
-    <button type="button" class="fb fb-text fb-insert" data-act="insert" aria-label="Insert a table, image, sticker, due date or link">${raw(icons.plus({ size: 16 }))}<span>Insert</span></button>
+    <button type="button" class="fb fb-text" data-act="style" aria-label="Text style"><span id="fb-style">Body</span>${raw(icons.up({ size: 14 }))}</button>
+    <button type="button" class="fb fb-text fb-insert" data-act="insert" aria-label="Insert">${raw(icons.plus({ size: 16 }))}<span>Insert</span></button>
     ${compact ? '' : html`<button type="button" class="fb fb-text" data-act="font" aria-label="Font">Aa</button>
-    <span class="fb-size" role="group" aria-label="Text size"><button type="button" class="fb sm" data-act="smaller" aria-label="Smaller">−</button><span id="fb-size"></span><button type="button" class="fb sm" data-act="larger" aria-label="Larger">+</button></span>`}
+    <span class="fb-size" role="group" aria-label="Text size"><button type="button" class="fb sm" data-act="smaller" aria-label="Smaller text">−</button><span id="fb-size"></span><button type="button" class="fb sm" data-act="larger" aria-label="Larger text">+</button></span>`}
     <span class="fb-sep"></span>
     ${B('bold', 'bold', 'Bold', 'aria-pressed="false"')}${B('italic', 'italic', 'Italic', 'aria-pressed="false"')}${B('underline', 'underline', 'Underline', 'aria-pressed="false"')}
     ${compact ? '' : B('strike', 'strike', 'Strikethrough', 'aria-pressed="false"')}
-    ${B('paint', 'brush', 'Copy formatting: tap, then select words to give them the same look (double-tap to keep it on)', 'aria-pressed="false"')}
-    <button type="button" class="fb" data-act="colour" aria-label="Text colour and highlight"><span class="fb-a">A<span id="fb-col"></span></span></button>
+    ${B('paint', 'brush', 'Copy formatting', 'aria-pressed="false"')}
+    <button type="button" class="fb" data-act="colour" aria-label="Text colour" data-hint="And highlight"><span class="fb-a">A<span id="fb-col"></span></span></button>
     <span class="fb-sep"></span>
     ${B('bullets', 'bullets', 'Bulleted list', 'aria-pressed="false"')}${B('numbers', 'numbers', 'Numbered list', 'aria-pressed="false"')}${B('checklist', 'checklist', 'Checklist', 'aria-pressed="false"')}
     ${B('outdent', 'outdent', 'Indent less')}${B('indent', 'indent', 'Indent more')}
@@ -545,25 +545,31 @@ export function formatPainter(editor, onChange, opts = {}) {
 // record), the row below holds the text settings (font, size, colour, more).
 // It's always there, so the text never jumps when you start typing.
 
+// Tooltips (ui.js tooltips): the editor's own shortcuts, and a second line
+// for the one tool whose name doesn't say it all.
+const TIP_KEYS = { undo: 'mod+z', redo: 'mod+shift+z', bold: 'mod+b', italic: 'mod+i', underline: 'mod+u', strike: 'mod+shift+s', bullets: 'mod+shift+8', numbers: 'mod+shift+7', checklist: 'mod+shift+9' };
+const TIP_HINTS = { paint: 'Select words to apply. Double-tap to lock' };
+const tipAttrs = (act) => `${TIP_KEYS[act] ? `data-keys="${TIP_KEYS[act]}"` : ''} ${TIP_HINTS[act] ? `data-hint="${TIP_HINTS[act]}"` : ''}`.trim();
+
 const QUICK_COLOURS = ['#2B5684', '#C4554D', '#548164', '#CC782F', '#8A67AB'];
 // The quick colours: the ones you used last, topped up with a few classics.
 const quickColours = (n) => [...new Set([...recentColours('text'), ...QUICK_COLOURS].map((c) => c.toUpperCase()))].slice(0, n);
 
 export function mountNoteBars(tools, props, editor, opts = {}) {
   const wide = !!opts.wide;
-  const T = (act, ic, label, toggle = false) => html`<button type="button" class="tool" data-act="${act}" aria-label="${label}" ${toggle ? raw('aria-pressed="false"') : ''}>${raw(icons[ic]({ size: 22 }))}</button>`;
+  const T = (act, ic, label, toggle = false) => html`<button type="button" class="tool" data-act="${act}" aria-label="${label}" ${raw(tipAttrs(act))} ${toggle ? raw('aria-pressed="false"') : ''}>${raw(icons[ic]({ size: 22 }))}</button>`;
   tools.innerHTML = `${html`
     ${wide ? html`<div class="tg">${T('undo', 'undo', 'Undo')}${T('redo', 'redo', 'Redo')}</div>` : ''}
-    <div class="tg"><button type="button" class="tool style-chip" data-act="style" aria-label="Text style: headings, lists, quote, callout"><span id="fb-style">Body</span>${raw(icons.chevron({ size: 14 }))}</button>${T('bold', 'bold', 'Bold', true)}${wide ? html`${T('italic', 'italic', 'Italic', true)}${T('underline', 'underline', 'Underline', true)}` : ''}</div>
+    <div class="tg"><button type="button" class="tool style-chip" data-act="style" aria-label="Text style"><span id="fb-style">Body</span>${raw(icons.chevron({ size: 14 }))}</button>${T('bold', 'bold', 'Bold', true)}${wide ? html`${T('italic', 'italic', 'Italic', true)}${T('underline', 'underline', 'Underline', true)}` : ''}</div>
     <div class="tg">${T('bullets', 'bullets', 'Bulleted list', true)}${wide ? T('numbers', 'numbers', 'Numbered list', true) : ''}${T('checklist', 'checklist', 'Checklist', true)}</div>
-    <div class="tg">${T('label', 'tag', 'Add a label you can search for')}${T('insert', 'plus', 'Insert: table, image, sticker, post-it, due date, link')}</div>
-    ${wide && opts.onRecord ? html`<div class="tg">${T('record', 'mic', 'Record audio', true)}</div>` : ''}`}`;
+    <div class="tg">${T('label', 'tag', 'Add label')}${T('insert', 'plus', 'Insert')}</div>
+    ${wide && opts.onRecord ? html`<div class="tg">${T('record', 'mic', 'Record', true)}</div>` : ''}`}`;
   const dark = opts.dark?.() || false;
   props.innerHTML = `${html`
     <button type="button" class="pen-chip" data-act="font" aria-label="Font"><span class="fc-aa">Aa</span><span id="fb-font"></span>${raw(icons.chevron({ size: 14 }))}</button>
     <div class="tg fb-size" role="group" aria-label="Text size"><button type="button" class="tool sm" data-act="smaller" aria-label="Smaller text">−</button><span id="fb-size"></span><button type="button" class="tool sm" data-act="larger" aria-label="Larger text">+</button></div>
     <div class="tg colours" role="group" aria-label="Text colour"></div>
-    <div class="tg">${T('paint', 'brush', 'Copy formatting: tap, then select words to give them the same look (double-tap to keep it on)', true)}${wide ? '' : html`${T('italic', 'italic', 'Italic', true)}${T('underline', 'underline', 'Underline', true)}`}${T('strike', 'strike', 'Strikethrough', true)}${wide ? '' : T('numbers', 'numbers', 'Numbered list', true)}${T('outdent', 'outdent', 'Indent less')}${T('indent', 'indent', 'Indent more')}${T('align', 'align', 'Alignment')}</div>
+    <div class="tg">${T('paint', 'brush', 'Copy formatting', true)}${wide ? '' : html`${T('italic', 'italic', 'Italic', true)}${T('underline', 'underline', 'Underline', true)}`}${T('strike', 'strike', 'Strikethrough', true)}${wide ? '' : T('numbers', 'numbers', 'Numbered list', true)}${T('outdent', 'outdent', 'Indent less')}${T('indent', 'indent', 'Indent more')}${T('align', 'align', 'Alignment')}</div>
     ${opts.hideKeyboard ? html`<div class="tg">${T('hidekb', 'keyboardDown', 'Hide keyboard')}</div>` : ''}`}`;
   props.hidden = false;
   let api = null;
@@ -575,7 +581,7 @@ export function mountNoteBars(tools, props, editor, opts = {}) {
     const want = quickColours(wide ? 5 : 3);
     const shown = [...box.querySelectorAll('[data-tcol]')].map((x) => x.dataset.tcol).filter(Boolean);
     if (shown.length && want.every((c) => shown.includes(c))) return;
-    box.innerHTML = `${html`<button type="button" class="ink-swatch" data-tcol="" style="--c:var(--ink)" aria-label="Default colour"></button>${want.map((c) => html`<button type="button" class="ink-swatch" data-tcol="${c}" style="--c:${dark ? opts.tone(c) : c}" aria-label="${colourName(c)}"></button>`)}<button type="button" class="ink-swatch more" data-act="colour" aria-label="More colours and highlight"></button>`}`;
+    box.innerHTML = `${html`<button type="button" class="ink-swatch" data-tcol="" style="--c:var(--ink)" aria-label="Default colour"></button>${want.map((c) => html`<button type="button" class="ink-swatch" data-tcol="${c}" style="--c:${dark ? opts.tone(c) : c}" aria-label="${colourName(c)}"></button>`)}<button type="button" class="ink-swatch more" data-act="colour" aria-label="More colours" data-hint="And highlight"></button>`}`;
     api?.refresh();
     api?.fades();
   };
@@ -601,7 +607,7 @@ export function mountNoteBars(tools, props, editor, opts = {}) {
       const col = editor.getAttributes('textStyle').color || '';
       props.querySelectorAll('[data-tcol]').forEach((x) => x.setAttribute('aria-pressed', x.dataset.tcol.toLowerCase() === col.toLowerCase() ? 'true' : 'false'));
       const ins = tools.querySelector('[data-act=insert]');
-      if (ins) ins.setAttribute('aria-label', editor.isActive('table') ? 'Insert, or change this table' : 'Insert: table, image, sticker, post-it, due date, link');
+      if (ins) ins.setAttribute('aria-label', editor.isActive('table') ? 'Insert or edit table' : 'Insert');
     },
   });
   drawQuick();

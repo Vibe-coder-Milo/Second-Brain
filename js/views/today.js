@@ -8,7 +8,7 @@ import { displayTitle, regionColors, kindName, textFor } from '../model.js';
 import { applyTextDefaults } from '../theme.js';
 import { onThisDay, worthAnotherLook } from '../resurface.js';
 import { icons } from '../icons.js';
-import { datePicker, labelPicker, openLinkedTitle } from '../ui.js';
+import { datePicker, labelPicker, openLinkedTitle, tooltips } from '../ui.js';
 import { allTasks, setTask, dailyNote, ensureDaily, addTaskToDaily, isoToday, addDays, isoOf, dueLabel } from '../notework.js';
 import { docPlainText, docLabels, findDue } from '../doc.js';
 import { noticesHtml, wireNotices } from './notices.js';
@@ -101,7 +101,7 @@ export function mount(el, params, ctx) {
           <h1 class="page-title">${d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}</h1></div>
         <div class="head-actions">
           ${isToday ? '' : html`<button type="button" class="btn btn-sm" data-day="${today}">Today</button>`}
-          <a class="icon-btn" href="#/notes?focus=1" aria-label="Search your notes">${icons.search()}</a>
+          <a class="icon-btn" href="#/notes?focus=1" aria-label="Search" data-keys="mod+k">${icons.search()}</a>
           <label class="icon-btn" aria-label="Go to a day">${icons.calendar()}<input type="date" class="sr-only" id="t-jump" value="${day}"></label>
         </div>
       </div>
@@ -135,6 +135,7 @@ export function mount(el, params, ctx) {
       </nav>
     </div>
     <div class="fmtbar" id="t-bar" role="toolbar" aria-label="Formatting" hidden></div>`}`;
+    tooltips(el.querySelector('.today-head'));
     el.querySelectorAll('[data-day]').forEach((b) => { b.onclick = () => go(b.dataset.day); });
     $('#t-jump', el).onchange = (e) => { if (e.target.value) go(e.target.value); };
     $('#t-add', el).onsubmit = async (e) => {

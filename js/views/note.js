@@ -10,7 +10,7 @@ import { newNote, displayTitle, kindName, PAPER_COLORS, textFor, regionColors, t
 import { docOutline, docLabels, docPlainText } from '../doc.js';
 import { compressImage } from '../images.js';
 import { rerunOcr } from '../ocr.js';
-import { openSheet, popover, confirmSheet, menuSheet, notePicker, regionPicker, passphraseSheet, datePicker, labelPicker, labelChipHtml, openLinkedTitle } from '../ui.js';
+import { tooltips, openSheet, popover, confirmSheet, menuSheet, notePicker, regionPicker, passphraseSheet, datePicker, labelPicker, labelChipHtml, openLinkedTitle } from '../ui.js';
 import { icons } from '../icons.js';
 import { focusButtonHtml, toggleFocus, enterNote, leaveNote } from '../focus.js';
 import { imagesIn, isTypingTarget } from '../clipimages.js';
@@ -121,13 +121,13 @@ function mountTyped(el, params, ctx) {
           : html`<button type="button" class="back" data-act="back">${icons.back()}Back</button>`}
         <span class="save-state" id="n-save" aria-live="polite"></span>
         <div class="top-actions">
-          ${wideBar ? '' : html`<button type="button" class="icon-btn bare" data-act="h-undo" aria-label="Undo">${icons.undo()}</button><button type="button" class="icon-btn bare" data-act="h-redo" aria-label="Redo">${icons.redo()}</button>`}
+          ${wideBar ? '' : html`<button type="button" class="icon-btn bare" data-act="h-undo" aria-label="Undo" data-keys="mod+z">${icons.undo()}</button><button type="button" class="icon-btn bare" data-act="h-redo" aria-label="Redo" data-keys="mod+shift+z">${icons.redo()}</button>`}
           ${compact ? '' : raw(focusButtonHtml())}
-          ${compact ? '' : html`<button type="button" class="btn btn-sm btn-ghost cts-btn" data-act="contents" aria-label="Contents and pages">${icons.lines({ size: 18 })}<span class="hide-sm">Contents</span></button>`}
-          ${compact || n.daily || !wideBar ? '' : html`<button type="button" class="btn btn-sm btn-ghost pages-btn" data-act="pages" aria-label="Pages and layout">${icons.pages({ size: 18 })}<span>Pages</span></button>`}
-          <button type="button" class="icon-btn bare" data-act="link" aria-label="Link to another note">${icons.link()}</button>
+          ${compact ? '' : html`<button type="button" class="btn btn-sm btn-ghost cts-btn" data-act="contents" aria-label="Contents">${icons.lines({ size: 18 })}<span class="hide-sm">Contents</span></button>`}
+          ${compact || n.daily || !wideBar ? '' : html`<button type="button" class="btn btn-sm btn-ghost pages-btn" data-act="pages" aria-label="Pages">${icons.pages({ size: 18 })}<span>Pages</span></button>`}
+          <button type="button" class="icon-btn bare" data-act="link" aria-label="Link a note">${icons.link()}</button>
           ${compact ? html`<a class="icon-btn bare" href="#/note/${n.id}" aria-label="Open full note">${icons.external()}</a>` : ''}
-          <button type="button" class="icon-btn bare" data-act="more" aria-label="More actions">${icons.more()}</button>
+          <button type="button" class="icon-btn bare" data-act="more" aria-label="More">${icons.more()}</button>
           <button type="button" class="btn btn-sm ${editing ? 'btn-primary' : ''}" id="n-edit" data-act="toggle-edit">${editing ? 'Done' : 'Edit'}</button>
         </div>
       </div>
@@ -148,6 +148,7 @@ function mountTyped(el, params, ctx) {
       </article>
     </div>
     <aside class="outline-panel" id="n-outline" aria-label="Outline" hidden></aside>`}`;
+    tooltips(el.querySelector('.note-top'));
     bindTop();
     drawHead();
     drawProps();

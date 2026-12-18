@@ -8,7 +8,7 @@ import { regionColors, displayTitle, kindName } from '../model.js';
 import { createMap } from '../graph.js';
 import { KINDS, DEFAULT_SHOWN, labelsInUse } from '../mapdata.js';
 import { icons } from '../icons.js';
-import { popover, closePopover } from '../ui.js';
+import { popover, closePopover, tooltips } from '../ui.js';
 import { syncSummary } from './shell.js';
 
 const SHOWN_KEY = 'sb-map-shown';
@@ -300,9 +300,12 @@ function mountMap(main, params, ctx) {
   function drawSync() {
     const s = syncSummary();
     const b = $('#map-sync', main);
+    tooltips(b.parentElement);
     b.innerHTML = `${s.icon}`;
     b.style.color = s.ok ? 'var(--good)' : 'var(--muted)';
     b.setAttribute('aria-label', `${s.text}. Open sync settings`);
+    b.dataset.tip = s.text;
+    b.dataset.hint = 'Open sync settings';
   }
 
   function setNote(id) {

@@ -6,7 +6,7 @@ import * as V from '../vault.js';
 import { state } from '../vault.js';
 import { displayTitle, regionColors } from '../model.js';
 import { icons } from '../icons.js';
-import { datePicker } from '../ui.js';
+import { datePicker, tooltips } from '../ui.js';
 import { allTasks, addTaskToDaily, isoToday, addDays, isoOf, dueLabel } from '../notework.js';
 import { findDue } from '../doc.js';
 import { taskRowHtml, bindTaskRows } from './today.js';
@@ -82,13 +82,14 @@ export function mount(el, params, ctx) {
       </div>
       <form class="quick-task big" id="tk-add" novalidate>
         <label class="sr-only" for="tk-in">New task</label><input id="tk-in" type="text" placeholder="Add a task. It goes into today’s note." autocomplete="off" enterkeyhint="done">
-        <button type="button" class="btn" id="tk-due">${icons.calendar({ size: 18 })}<span>${due ? new Date(`${due}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : 'Due date'}</span></button>
+        <button type="button" class="btn" id="tk-due" aria-label="${due ? `Due ${new Date(`${due}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}` : 'Due date'}">${icons.calendar({ size: 18 })}<span>${due ? new Date(`${due}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : 'Due date'}</span></button>
         <button type="submit" class="btn btn-primary btn-sm">Add</button>
       </form>
       ${open.length ? body : html`<div class="empty"><p class="serif">No open tasks</p><p style="margin:0">Checklists in any note show up here: type [ ] or use the checklist button in typed notes and text boxes, or draw a small square at the start of a handwritten line.</p></div>`}
       ${done.length ? html`<details class="done-group" ${showDone ? raw('open') : ''}><summary>${icons.chevron({ size: 16 })}${done.length} done this week</summary>
         <ul class="task-list">${done.map((t) => raw(String(taskRowHtml(t, { today }))))}</ul></details>` : ''}
     </div>`}`;
+    tooltips(el.querySelector('.quick-task') || el);
     el.querySelectorAll('[data-mode]').forEach((b) => {
       b.onclick = () => { mode = b.dataset.mode; only = null; V.updateDevice({ tasksBy: mode }).catch(() => {}); draw(); };
     });

@@ -10,16 +10,16 @@ export function focusPref() {
   try { return localStorage.getItem(KEY) === '1'; } catch { return false; }
 }
 
-const label = () => (focusPref() ? 'Show the side panel' : 'Hide the side panel, for more room to write');
+const label = () => (focusPref() ? 'Show sidebar' : 'Hide sidebar');
 
 // Next to it on wide screens: open another note beside this one (see views/split.js).
-export const focusButtonHtml = () => `<button type="button" class="icon-btn bare focus-btn" data-act="focus" aria-label="${label()}" aria-pressed="${focusPref() ? 'true' : 'false'}">${icons.sidebar()}</button>${isWide() ? `<button type="button" class="icon-btn bare beside-btn" data-beside-pick aria-label="Open another note beside this one" title="Open another note beside this one">${icons.splitView()}</button>` : ''}`;
+export const focusButtonHtml = () => `<button type="button" class="icon-btn bare focus-btn" data-act="focus" aria-label="${label()}" aria-pressed="${focusPref() ? 'true' : 'false'}">${icons.sidebar()}</button>${isWide() ? `<button type="button" class="icon-btn bare beside-btn" data-beside-pick aria-label="Open side by side">${icons.splitView()}</button>` : ''}`;
 
 function sync() {
   for (const b of document.querySelectorAll('.focus-btn')) {
     b.setAttribute('aria-pressed', focusPref() ? 'true' : 'false');
     b.setAttribute('aria-label', label());
-    b.title = label();
+    b.removeAttribute('title');
   }
 }
 

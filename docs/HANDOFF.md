@@ -18,8 +18,8 @@ ask for it by name.
 ## Where things stand (18 Dec 2026)
 
 - Live app: https://vibe-coder-milo.github.io/Second-Brain/
-- Version: service worker `sb-v30.6` on `main` (18 Dec 2026: tables that grow and work out sums, typed and handwritten. Before that, 30.4 and 30.5 built every item of the hands-on review).
-- Tests: about 104 runs in Chromium (`cd tests && ./runall.sh`, about 30
+- Version: service worker `sb-v30.6` on `main` (18 Dec 2026: tables that grow and work out sums, typed and handwritten, with Show as, Excel-style functions and sorting; short button names with shortcuts at the top of every screen. Before that, 30.4 and 30.5 built every item of the hands-on review).
+- Tests: about 106 runs in Chromium (`cd tests && ./runall.sh`, about 30
   minutes) plus a set in Safari's engine (`./runall.sh --webkit`).
 - Everything the owner asked for so far is built. The list, by date, is in
   `CLAUDE.md` under "Requests from the owner".

@@ -110,6 +110,18 @@ through a private GitHub repo. Everything is encrypted on the device.
   - `openSheet()`, `popover()`, `menuSheet()`, `confirmSheet()` and
     `passphraseSheet()` from `js/ui.js`.
   - Don't use `alert`, `confirm` or `prompt`.
+  - **Button names (tooltips)** (`tooltips(root)` in `ui.js`, since
+    `sb-v30.6`): every icon button has a short `aria-label` (1 to 3 words,
+    sentence case, no full stop: "Link a note", "Hide sidebar", "More"). The
+    bubble shows `data-tip` or the label, the shortcut from `data-keys`
+    ("mod+shift+z": ⇧⌘Z on Apple, Ctrl+Shift+Z elsewhere; only shortcuts
+    that work there) and a quieter second line from `data-hint` (only for
+    tools whose name doesn't say it: Copy formatting, Move, Lasso, Laser
+    pointer, Shapes, Writing window). Hover with a mouse (500 ms; the next one
+    at once along a row), press and hold on touch (450 ms; the press isn't a
+    tap). A button whose words already say it shows nothing; no `title`
+    (one bubble everywhere). Call `tooltips()` on each top bar and toolbar
+    root; names are read when shown, so redrawn buttons need nothing. `t7b`.
   - Errors shown to the owner go through `plainError(e, fallback)`
     (`util.js`): out of space gets `OUT_OF_SPACE` (how to free some, changes
     save when you carry on), stopped/offline/permission get plain lines, and
@@ -388,13 +400,26 @@ through a private GitHub repo. Everything is encrypted on the device.
   tick with the box's pen or removes (and tombs) the ticks; a due change
   throws a plain message (write the date on the line).
 - **Tables and sums** (since `sb-v30.6`): `tablecalc.evalGrid(grid, { body,
-  loose })` does spreadsheet sums: a cell starting `=`; letters are columns,
-  a letter alone = the same row (`sameRow`), `A2` a cell (rows from the top,
-  header = row 1), `A2:A6` a range; SUM/AVERAGE/MIN/MAX/COUNT of a lone
-  letter = the cells above in that column from `body`; ROUND, ABS. Blank
-  inputs give a blank answer; errors `bad`/`loop`/`zero`/`text` (`ERRORS`).
-  Money signs, commas and % carry to the answer (money keeps the money
-  values' decimals). Typed tables: `TableCalc` in rich.js decorates (answer
+  loose, fmts })` does spreadsheet sums: a cell starting `=`; letters are
+  columns, a letter alone = the same row (`sameRow`), `A2` a cell (rows from
+  the top, header = row 1), `A2:A6` a range. Functions (`FUNCTIONS`): AGG
+  (SUM, AVERAGE, MEDIAN, MIN, MAX, PRODUCT, COUNT, COUNTA: a lone letter =
+  the cells above in that column from `body`), IFS (SUMIF, COUNTIF,
+  AVERAGEIF; `criterion()`: "Food", ">100", "<>Paid", * and ?, any case),
+  ONE (ROUND, ROUNDUP, ROUNDDOWN, ABS, MOD, POWER, SQRT: a lone letter = the
+  same row), IF (lazy: the branch not taken raises nothing), AND, OR, NOT;
+  comparisons give Yes/No, `&` joins words, straight or curly quotes. Blank
+  inputs give a blank answer; errors `bad`/`loop`/`zero`/`text`/`fn`/`none`
+  (`ERRORS`). Money signs, commas and % carry to the answer (money keeps the
+  money values' decimals; SUMIF only those it added); `fmts[r][c]` ('kind:dec',
+  `FORMATS`: '' as it comes, num, money, pct) overrides through `showAs`.
+  Typed cells keep it as the `fmt` attribute (ShadedCell/Header, `data-fmt`,
+  `setColumnFmt`, copied by fill-down and new rows); handwritten tables as
+  `o.fmt` {col: 'kind:dec'}. `rich.sortTable(editor, down)` (⋯ menu) keeps
+  the header and a total row in place, numbers/answers by value, words by
+  `localeCompare` numeric, empty rows last. Work it out (`calcpick.sumPicker`)
+  has Show answers as / Decimals chips (live, menu stays open) and the list
+  of every sum (`<details>`). Typed tables: `TableCalc` in rich.js decorates (answer
   widget `.tc-val` + `.tc-hide` over the text; the sum and a `= answer`
   preview while the cursor is in that cell), shows `.tt-col` letters and the
   `.tt-bar` widget (Row, Column, Work it out, ⋯ = `toolbar.tableMenu`) only
@@ -1127,7 +1152,7 @@ The owner asked: (1) tables in notes were only 3 columns and needed easy
 adding of rows and columns, "check across all, including handwritten";
 (2) sums in tables ("col A is $5, col B is $3, col C shows the difference
 for all rows"); (3) adding to Second brain from the browser like Notability.
-Built (see "Tables and sums" and "Add from the browser" above):
+Built (see "Tables and sums" above):
 1. Typed notes, Today and text boxes (one editor): a size grid on Insert >
    Table; Row, Column, Work it out, ⋯ under the table while in it; column
    letters. Handwritten tables: Add row and Add column in the selection bar.
@@ -1141,7 +1166,25 @@ Built (see "Tables and sums" and "Add from the browser" above):
    > Full Page > Save PDF to Files, then Mark up a document. The iPad share
    sheet only lists App Store apps. Don't bring it back unless asked (it's in
    commit 0617747 if wanted).
-Also: Capture's save error goes through `plainError`. Test `t7a`.
+4. Then: "format, decimal, formula to show as %" and "consider excel
+   functions and see anything on table to be added": Show answers as (as it
+   comes, number, money, percentage) and Decimals per column, Excel-style
+   functions (SUMIF, COUNTIF, AVERAGEIF, IF, AND/OR/NOT, MEDIAN, PRODUCT,
+   COUNTA, ROUNDUP/DOWN, MOD, POWER, SQRT, & for words) with the list in Work
+   it out, and Sort rows by this column (⋯). Not built (offer later): column
+   widths, moving rows by dragging, freezing the header, charts.
+5. Button names (owner: "explore if should include more tooltip esp for the
+   top section ... professional wordings, clean and sharp"): an audit of
+   every screen found the typed note's and whiteboard's top bars, the typed
+   colour dots, Today's search, the map's sync button and Tasks' date button
+   without names on press and hold (the phone's back arrow on handwritten
+   notes and whiteboards had no name at all), and long instructions as
+   names. Now short names everywhere, shortcuts and a few second lines, the
+   same bubble with a mouse (see "Button names" under Tech and conventions).
+   Labels renamed: "More actions" -> "More", "Link to another note" -> "Link
+   a note", "All pages"/"Pages and layout" (top bar) -> "Pages", "Export as
+   PDF" -> "Export" (menu items keep their longer words).
+Also: Capture's save error goes through `plainError`. Tests `t7a`, `t7b`.
 
 ## Ideas noted, not requested
 

@@ -143,17 +143,17 @@ export function mount(el, params, ctx) {
     const { nb, sec } = crumbs(n);
     el.innerHTML = `${html`<div class="bd" id="bd">
       <header class="bd-top">
-        <button type="button" class="back" data-act="back">${icons.back()}<span class="hide-sm">${nb ? nb.title : 'Back'}</span></button>
+        <button type="button" class="back" data-act="back" aria-label="${nb ? `Back to ${nb.title}` : 'Back'}">${icons.back()}<span class="hide-sm">${nb ? nb.title : 'Back'}</span></button>
         <div class="bd-title">
-          <button type="button" class="bd-name" data-act="rename" aria-label="Rename this board">${displayTitle(n)}</button>
+          <button type="button" class="bd-name" data-act="rename" aria-label="Rename">${displayTitle(n)}</button>
           ${nb ? html`<span class="bd-sub">${nb.title}${sec && nb.sections.length > 1 ? ` › ${sec.name}` : ''}</span>` : ''}
         </div>
         <div class="top-actions">
           ${raw(focusButtonHtml())}
-          <button type="button" class="icon-btn bare" data-act="undo" aria-label="Undo">${icons.undo()}</button>
-          <button type="button" class="icon-btn bare" data-act="redo" aria-label="Redo">${icons.redo()}</button>
+          <button type="button" class="icon-btn bare" data-act="undo" aria-label="Undo" data-keys="mod+z">${icons.undo()}</button>
+          <button type="button" class="icon-btn bare" data-act="redo" aria-label="Redo" data-keys="mod+shift+z">${icons.redo()}</button>
           <button type="button" class="icon-btn bare hide-sm" data-act="export" aria-label="Export">${icons.share()}</button>
-          <button type="button" class="icon-btn bare" data-act="more" aria-label="More actions">${icons.more()}</button>
+          <button type="button" class="icon-btn bare" data-act="more" aria-label="More">${icons.more()}</button>
         </div>
       </header>
       <div class="bd-main">
@@ -172,7 +172,7 @@ export function mount(el, params, ctx) {
         <div class="bd-nav">
           <div class="bd-zoom" role="group" aria-label="Zoom">
             <button type="button" data-act="zoom-out" aria-label="Zoom out">${icons.zoomOut({ size: 18 })}</button>
-            <button type="button" data-act="zoom-fit" class="pct" id="bd-pct" aria-label="Zoom to fit">100%</button>
+            <button type="button" data-act="zoom-fit" class="pct" id="bd-pct" aria-label="Zoom to fit" data-tip="Zoom to fit">100%</button>
             <button type="button" data-act="zoom-in" aria-label="Zoom in">${icons.zoomIn({ size: 18 })}</button>
           </div>
           <canvas class="bd-mini" id="bd-mini" role="img" aria-label="Board overview. Tap a spot to go there."></canvas>
@@ -190,6 +190,8 @@ export function mount(el, params, ctx) {
     selbar = $('#bd-selbar', el);
     mini = $('#bd-mini', el);
     marquee = $('#bd-marquee', el);
+    tooltips($('.bd-top', el));
+    tooltips($('.bd-zoom', el));
     const on = (a, fn) => { const b = el.querySelector(`[data-act=${a}]`); if (b) b.onclick = fn; };
     on('back', () => leave());
     on('rename', () => rename());
@@ -214,7 +216,7 @@ export function mount(el, params, ctx) {
   function drawTools() {
     const box = $('#bd-tools', el);
     if (!box) return;
-    box.innerHTML = `${html`${TOOLS.map((t) => html`<button type="button" class="tool" data-tool="${t.id}" aria-label="${t.name}" title="${t.name} (${t.key.toUpperCase()})" aria-pressed="${tool === t.id ? 'true' : 'false'}">${raw(icons[t.icon]({ size: 22 }))}</button>`)}`}`;
+    box.innerHTML = `${html`${TOOLS.map((t) => html`<button type="button" class="tool" data-tool="${t.id}" aria-label="${t.name}" data-keys="${t.key}" aria-pressed="${tool === t.id ? 'true' : 'false'}">${raw(icons[t.icon]({ size: 22 }))}</button>`)}`}`;
     box.querySelectorAll('[data-tool]').forEach((b) => { b.onclick = () => setTool(b.dataset.tool); });
     tooltips(box);
     drawOpts();
@@ -522,11 +524,13 @@ export function mount(el, params, ctx) {
     if (one?.type === 'frame') parts.push(T('edit', 'Rename'));
     if (items.length > 1 && !types.has('frame')) parts.push(T('wrap', 'Frame them'));
     const brushable = one && ['text', 'sticky', 'shape', 'arrow', 'stroke'].includes(one.type) && !(one.type === 'stroke' && stroke(one.id)?.t === 'hl');
-    if (brushable || look) parts.push(T('brush', look ? 'Stop copying formatting' : 'Copy formatting: tap, then tap another item to give it the same look (double-tap to keep it on)', 'brush', !!look));
+    if (brushable || look) parts.push(T('brush', look ? 'Stop copying formatting' : 'Copy formatting', 'brush', !!look));
     parts.push(T('dup', 'Duplicate', 'copy'));
     if (!types.has('stroke') || items.length > 1) parts.push(T('front', 'Bring to front', 'front'));
     parts.push(T('delete', 'Delete', 'trash'));
     selbar.innerHTML = parts.map(String).join('');
+    if (!look) selbar.querySelector('[data-sb=brush]')?.setAttribute('data-hint', 'Tap an item to apply. Double-tap to lock');
+    tooltips(selbar);
     selbar.hidden = false;
     selbar.querySelectorAll('[data-sb]').forEach((b) => { b.onclick = (e) => selAction(b.dataset.sb, items, b, e); });
     selbar.querySelectorAll('[data-sbcol]').forEach((b) => { b.onclick = () => recolour(items, b.dataset.sbcol); });

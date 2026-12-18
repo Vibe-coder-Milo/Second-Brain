@@ -150,23 +150,88 @@ export function passphraseSheet({ title, body = '', confirmLabel = 'Unlock', che
 let openPop = null;
 export function closePopover() { openPop?.close(); }
 
-// Names for icon buttons. With a mouse or trackpad the name shows on hover;
-// on a touch screen, press and hold a button to see its name (the button
-// isn't pressed when you do).
+// Names for icon buttons: a short name, the keyboard shortcut if there is one
+// (`data-keys`, e.g. "mod+shift+z": ⇧⌘Z on Apple, Ctrl+Shift+Z elsewhere)
+// and, for the few tools that need it, a quieter second line (`data-hint`).
+// With a mouse or trackpad it shows on hover; on a touch screen, press and
+// hold a button to see it (the button isn't pressed when you do). The name is
+// `data-tip`, else the button's `aria-label`; a button whose words already
+// say it shows nothing.
+const TIP_NAMED = 'button[aria-label], a[aria-label], label[aria-label], [data-tip]';
+const appleKeys = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
+export function keysText(spec) {
+  const parts = String(spec).toLowerCase().split('+');
+  const key = parts.pop();
+  const k = key.length === 1 ? key.toUpperCase() : key[0].toUpperCase() + key.slice(1);
+  if (appleKeys) return ['ctrl', 'alt', 'shift', 'mod'].filter((m) => parts.includes(m)).map((m) => ({ ctrl: '⌃', alt: '⌥', shift: '⇧', mod: '⌘' })[m]).join('') + k;
+  return [...['mod', 'ctrl', 'alt', 'shift'].filter((m) => parts.includes(m)).map((m) => ({ mod: 'Ctrl', ctrl: 'Ctrl', alt: 'Alt', shift: 'Shift' })[m]), k].join('+');
+}
+function tipFor(b) {
+  const name = (b.dataset.tip || b.getAttribute('aria-label') || '').trim();
+  const keys = b.dataset.keys ? keysText(b.dataset.keys) : '';
+  const hint = b.dataset.hint || '';
+  if (!name) return null;
+  const words = (b.innerText || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  if (!keys && !hint && words && words === name.toLowerCase()) return null;
+  return { name, keys, hint };
+}
+let tipBubble = null;
+let tipOwner = null;
+let tipHideTimer = 0;
+let tipHiddenAt = 0;
+export function hideTip() { clearTimeout(tipHideTimer); if (tipBubble) tipHiddenAt = Date.now(); tipBubble?.remove(); tipBubble = null; tipOwner = null; }
+// Anything else touched, a key, a scroll or another screen puts the name away,
+// even if its button has been redrawn or removed meanwhile.
+document.addEventListener('pointerover', (e) => { if (tipBubble && !tipOwner?.contains(e.target)) hideTip(); }, true);
+for (const ev of ['keydown', 'wheel']) document.addEventListener(ev, () => tipBubble && hideTip(), true);
+window.addEventListener('hashchange', hideTip);
+function showTip(b, ms) {
+  const t = tipFor(b);
+  if (!t || !b.isConnected) return false;
+  hideTip();
+  const el = document.createElement('div');
+  el.className = 'tip';
+  el.setAttribute('role', 'tooltip');
+  el.innerHTML = html`<span class="tip-name">${t.name}</span>${t.keys ? html`<kbd class="tip-keys">${t.keys}</kbd>` : ''}${t.hint ? html`<span class="tip-hint">${t.hint}</span>` : ''}`;
+  document.body.appendChild(el);
+  const r = b.getBoundingClientRect();
+  const w = el.offsetWidth;
+  const h = el.offsetHeight;
+  const below = r.bottom + h + 12 < window.innerHeight;
+  el.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2))}px`;
+  el.style.top = `${below ? r.bottom + 8 : r.top - h - 8}px`;
+  tipBubble = el;
+  tipOwner = b;
+  if (ms) tipHideTimer = setTimeout(hideTip, ms);
+  return true;
+}
 export function tooltips(root) {
-  const named = 'button[aria-label], label[aria-label], [data-tip]';
-  root.querySelectorAll(named).forEach((b) => { if (!b.title) b.title = b.dataset.tip || b.getAttribute('aria-label'); });
-  if (root._tips) return;
+  if (!root || root._tips) return;
   root._tips = true;
   let timer = 0;
-  let bubble = null;
   let shownFor = null;
-  const hide = () => { bubble?.remove(); bubble = null; };
-  root.addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'mouse') return;
-    const b = e.target.closest(named);
-    if (!b || !root.contains(b)) return;
+  let hoverOn = null;
+  // Mouse and trackpad: after a short rest on the button.
+  root.addEventListener('pointerover', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    const b = e.target.closest(TIP_NAMED);
+    if (!b || !root.contains(b) || b === hoverOn) return;
+    hoverOn = b;
     clearTimeout(timer);
+    // Moving along a row of buttons with a name showing: the next one at once.
+    timer = setTimeout(() => showTip(b, 0), Date.now() - tipHiddenAt < 400 ? 0 : 500);
+  });
+  root.addEventListener('pointerout', (e) => {
+    if (e.pointerType !== 'mouse' || !hoverOn || hoverOn.contains(e.relatedTarget)) return;
+    hoverOn = null;
+    clearTimeout(timer);
+    hideTip();
+  });
+  root.addEventListener('pointerdown', (e) => {
+    clearTimeout(timer);
+    if (e.pointerType === 'mouse') { hideTip(); return; }
+    const b = e.target.closest(TIP_NAMED);
+    if (!b || !root.contains(b)) return;
     shownFor = null;
     const sx = e.clientX;
     const sy = e.clientY;
@@ -174,32 +239,18 @@ export function tooltips(root) {
     root.addEventListener('pointermove', move);
     timer = setTimeout(() => {
       root.removeEventListener('pointermove', move);
-      const text = b.dataset.tip || b.getAttribute('aria-label');
-      if (!text) return;
-      hide();
-      bubble = document.createElement('div');
-      bubble.className = 'tip';
-      bubble.setAttribute('role', 'tooltip');
-      bubble.textContent = text;
-      document.body.appendChild(bubble);
-      const r = b.getBoundingClientRect();
-      const w = bubble.offsetWidth;
-      const h = bubble.offsetHeight;
-      const below = r.bottom + h + 12 < window.innerHeight;
-      bubble.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2))}px`;
-      bubble.style.top = `${below ? r.bottom + 8 : r.top - h - 8}px`;
+      if (!showTip(b, 2200)) return;
       shownFor = b;
       navigator.vibrate?.(5);
-      setTimeout(hide, 1800);
     }, 450);
   });
   const stop = () => clearTimeout(timer);
   root.addEventListener('pointerup', stop);
   root.addEventListener('pointercancel', stop);
-  root.addEventListener('contextmenu', (e) => { if (e.target.closest(named)) e.preventDefault(); });
+  root.addEventListener('contextmenu', (e) => { if (e.target.closest(TIP_NAMED)) e.preventDefault(); });
   // A press that showed the name doesn't also press the button.
   root.addEventListener('click', (e) => {
-    if (shownFor && e.target.closest(named) === shownFor) { e.stopPropagation(); e.preventDefault(); }
+    if (shownFor && e.target.closest(TIP_NAMED) === shownFor) { e.stopPropagation(); e.preventDefault(); }
     shownFor = null;
   }, true);
 }

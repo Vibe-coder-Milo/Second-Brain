@@ -6,7 +6,7 @@ import * as V from '../vault.js';
 import { state, notesIn } from '../vault.js';
 import { newNotebook, regionColors, displayTitle, PAPERS, PAPER_COLORS } from '../model.js';
 import { icons } from '../icons.js';
-import { openSheet, menuSheet, confirmSheet, passphraseSheet } from '../ui.js';
+import { openSheet, menuSheet, confirmSheet, passphraseSheet, tooltips } from '../ui.js';
 import { COVERS, COVER_GROUPS, PLAIN_COLORS, coverSVG, coverName } from '../covers.js';
 import { compressImage } from '../images.js';
 
@@ -51,7 +51,7 @@ export function mount(el, params, ctx) {
         <div class="head-actions">
           ${all.length > 1 ? html`<label class="sr-only" for="sh-sort">Sort</label><select id="sh-sort" class="region-select">
             ${[['recent', 'Recent'], ['name', 'Name'], ['region', 'Region']].map(([v, n]) => html`<option value="${v}" ${sort === v ? raw('selected') : ''}>${n}</option>`)}</select>` : ''}
-          <button type="button" class="btn btn-sm" data-import aria-label="Bring in notes from Notability or PDFs">${icons.download({ size: 18 })}<span class="hide-sm">Bring in notes</span></button>
+          <button type="button" class="btn btn-sm" data-import aria-label="Bring in notes" data-hint="From Notability or PDFs">${icons.download({ size: 18 })}<span class="hide-sm">Bring in notes</span></button>
           <button type="button" class="btn btn-primary btn-sm hide-sm" data-new>${icons.plus({ size: 18 })}New notebook</button>
         </div>
       </div>
@@ -74,6 +74,7 @@ export function mount(el, params, ctx) {
       ${!all.length ? html`<p class="hint">A notebook holds handwritten pages and typed notes, split into sections, with sub-notes inside notes. Each notebook lives in a region, so its notes join that part of your map.</p>` : ''}
       <p class="hint">Coming from Notability or GoodNotes? <button type="button" class="link-btn" data-import2>Bring in your notes</button>, many at once: PDFs, Word, PowerPoint or pictures.</p>
     </div>`}`;
+    tooltips(el.querySelector('.head-actions') || el);
     el.querySelectorAll('[data-new]').forEach((b) => { b.onclick = async () => { const nb = await notebookSheet(); if (nb) ctx.navigate(`#/notebook/${nb.id}`); }; });
     el.querySelectorAll('[data-r]').forEach((b) => { b.onclick = () => { region = b.dataset.r; draw(); }; });
     el.querySelectorAll('[data-import], [data-import2]').forEach((b) => { b.onclick = async () => { const { importSheet } = await import('./importsheet.js'); importSheet({ ctx }); }; });

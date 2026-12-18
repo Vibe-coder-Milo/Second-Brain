@@ -135,21 +135,21 @@ export function mount(el, params, ctx) {
     stack = null;
     el.innerHTML = `${html`<div class="inkview" id="iv">
       <header class="ink-top">
-        <button type="button" class="back" data-act="back">${icons.back()}<span class="hide-sm">${nb ? nb.title : 'Back'}</span></button>
+        <button type="button" class="back" data-act="back" aria-label="${nb ? `Back to ${nb.title}` : 'Back'}">${icons.back()}<span class="hide-sm">${nb ? nb.title : 'Back'}</span></button>
         <div class="ink-title">
-          <button type="button" class="ink-name" data-act="rename" aria-label="Rename this note">${displayTitle(n)}</button>
+          <button type="button" class="ink-name" data-act="rename" aria-label="Rename">${displayTitle(n)}</button>
           <span class="ink-sub" id="iv-sub">${subLine(n, pageIdx)}</span>
         </div>
         <div class="top-actions">
           <button type="button" class="icon-btn bare show-sm-flex" data-act="undo" aria-label="Undo">${icons.undo()}</button>
           <button type="button" class="icon-btn bare show-sm-flex" data-act="redo" aria-label="Redo">${icons.redo()}</button>
-          <button type="button" class="icon-btn bare" data-act="replay" aria-label="Replay recordings" aria-pressed="false" ${n.recordings.length ? '' : raw('hidden')}>${icons.headphones()}</button>
+          <button type="button" class="icon-btn bare" data-act="replay" aria-label="Replay with writing" aria-pressed="false" ${n.recordings.length ? '' : raw('hidden')}>${icons.headphones()}</button>
           ${raw(focusButtonHtml())}
           ${docSectionsOf(n).length && isWide() ? html`<button type="button" class="btn btn-sm btn-ghost pages-btn" data-act="contents" aria-label="Contents">${icons.lines()}<span>Contents</span></button>` : ''}
-          <button type="button" class="${isWide() ? 'btn btn-sm btn-ghost pages-btn' : 'icon-btn bare'}" data-act="pages" aria-label="All pages">${icons.pages()}${isWide() ? html`<span>Pages</span>` : ''}</button>
-          <button type="button" class="icon-btn bare hide-sm" data-act="link" aria-label="Link to another note">${icons.link()}</button>
-          <button type="button" class="icon-btn bare hide-sm" data-act="export" aria-label="Export as PDF">${icons.share()}</button>
-          <button type="button" class="icon-btn bare" data-act="more" aria-label="More actions">${icons.more()}</button>
+          <button type="button" class="${isWide() ? 'btn btn-sm btn-ghost pages-btn' : 'icon-btn bare'}" data-act="pages" aria-label="Pages">${icons.pages()}${isWide() ? html`<span>Pages</span>` : ''}</button>
+          <button type="button" class="icon-btn bare hide-sm" data-act="link" aria-label="Link a note">${icons.link()}</button>
+          <button type="button" class="icon-btn bare hide-sm" data-act="export" aria-label="Export">${icons.share()}</button>
+          <button type="button" class="icon-btn bare" data-act="more" aria-label="More">${icons.more()}</button>
         </div>
       </header>
       <div class="ink-bars"><div class="ink-tools" role="toolbar" aria-label="Writing tools" id="iv-tools"></div>
@@ -509,14 +509,14 @@ export function mount(el, params, ctx) {
     const props = $('#iv-props', el);
     if (!box) return;
     const wide = isWide() || window.innerWidth >= 700;
-    const T = (t, ic, label) => html`<button type="button" class="tool" data-tool="${t}" aria-label="${label}" aria-pressed="${tool.tool === t ? 'true' : 'false'}">${raw(icons[ic]({ size: 22 }))}</button>`;
+    const T = (t, ic, label, hint = '') => html`<button type="button" class="tool" data-tool="${t}" aria-label="${label}" ${hint ? raw(html`data-hint="${hint}"`) : ''} aria-pressed="${tool.tool === t ? 'true' : 'false'}">${raw(icons[ic]({ size: 22 }))}</button>`;
     const A = (act, ic, label, extra = '') => html`<button type="button" class="tool" data-act="${act}" aria-label="${label}" ${raw(extra)}>${raw(icons[ic]({ size: 22 }))}</button>`;
     const penName = PENS[tool.pen]?.name || 'Fountain';
     box.innerHTML = `${html`
       ${wide ? html`<div class="tg">${A('undo', 'undo', 'Undo')}${A('redo', 'redo', 'Redo')}</div>` : ''}
-      <div class="tg">${T('move', 'hand', 'Move: drag stickers, post-its, tables and writing')}${T('pen', 'pen', `Pen (${penName})`)}${T('hl', 'highlighter', 'Highlighter')}${T('eraser', 'eraser', 'Eraser')}${T('lasso', 'lasso', 'Lasso: select by drawing around')}${wide ? T('laser', 'laser', 'Laser pointer: point things out, it fades away') : ''}${wide ? T('shapes', 'shapes', 'Shapes: lines and boxes come out straight') : ''}${T('text', 'textbox', 'Text box')}</div>
-      <div class="tg">${A('label', 'tag', 'Add a label you can search for')}${A('insert', 'plus', 'Insert: post-it, sticker, table, photo, scan')}</div>
-      ${wide ? html`<div class="tg">${A('record', 'mic', isRecording() ? 'Stop recording' : 'Record audio', `aria-pressed="${isRecording() ? 'true' : 'false'}"`)}<button type="button" class="tool wide" data-act="layers" aria-label="Layers">${icons.layers({ size: 20 })}<span>Layers</span></button><button type="button" class="tool wide" data-act="zoomstrip" aria-label="Writing window: write large, it lands small" aria-pressed="${zoom ? 'true' : 'false'}">${icons.zoomBox({ size: 20 })}<span>Zoom</span></button></div>` : ''}`}`;
+      <div class="tg">${T('move', 'hand', 'Move', 'Drag stickers, post-its, tables and writing')}${T('pen', 'pen', `Pen: ${penName}`)}${T('hl', 'highlighter', 'Highlighter')}${T('eraser', 'eraser', 'Eraser')}${T('lasso', 'lasso', 'Lasso', 'Draw around things to select them')}${wide ? T('laser', 'laser', 'Laser pointer', 'Point things out; it fades away') : ''}${wide ? T('shapes', 'shapes', 'Shapes', 'Lines and boxes come out straight') : ''}${T('text', 'textbox', 'Text box')}</div>
+      <div class="tg">${A('label', 'tag', 'Add label')}${A('insert', 'plus', 'Insert')}</div>
+      ${wide ? html`<div class="tg">${A('record', 'mic', isRecording() ? 'Stop recording' : 'Record', `aria-pressed="${isRecording() ? 'true' : 'false'}"`)}<button type="button" class="tool wide" data-act="layers" aria-label="Layers">${icons.layers({ size: 20 })}<span>Layers</span></button><button type="button" class="tool wide" data-act="zoomstrip" aria-label="Writing window" data-hint="Write large; it lands small" aria-pressed="${zoom ? 'true' : 'false'}">${icons.zoomBox({ size: 20 })}<span>Zoom</span></button></div>` : ''}`}`;
     box.querySelector('[data-act=record]')?.classList.add('rec-tool');
     const lb = box.querySelector('[data-act=layers]');
     if (lb) lb.classList.toggle('dot', noteLayers(note()).some((l) => l.hidden));

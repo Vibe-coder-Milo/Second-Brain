@@ -138,7 +138,7 @@ with sync_playwright() as p:
     expect(a.locator('#toast')).to_contain_text('Sealed notes are ready')
     sid = note_id(a, 'Savings plan for 2027')
     a.goto(BASE + f'#/note/{sid}')
-    a.get_by_role('button', name='More actions').click()
+    a.locator('[data-act=more]').first.click()
     a.locator('.menu button', has_text='Seal this note').click()
     wait_until(a, f"import('./js/vault.js').then(V => V.state.notes.get('{sid}')?.sealed)", 15)
     expect(a.locator('.note-meta')).to_contain_text('Sealed')
