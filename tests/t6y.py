@@ -97,7 +97,7 @@ def steps(page):
     stroke([(60, 160), (980, 160), (980, 340), (60, 340), (60, 162)], 8)
     page.wait_for_selector('.sel-bar [data-sel=delete]', timeout=10000); page.wait_for_timeout(200)
     bar = J("""(() => { const b = document.querySelector('.sel-bar').getBoundingClientRect(); const d = document.querySelector('.sel-bar [data-sel=delete]').getBoundingClientRect();
-      const box = document.querySelector('.ink-scroll').getBoundingClientRect(); return { l: b.left, r: b.right, dl: d.left, dr: d.right, lo: Math.max(0, box.left), hi: Math.min(innerWidth, box.right), compact: document.querySelector('.sel-bar').classList.contains('compact'), named: [...document.querySelectorAll('.sel-bar button')].every((x) => x.title) }; })()""")
+      const box = document.querySelector('.ink-scroll').getBoundingClientRect(); return { l: b.left, r: b.right, dl: d.left, dr: d.right, lo: Math.max(0, box.left), hi: Math.min(innerWidth, box.right), compact: document.querySelector('.sel-bar').classList.contains('compact'), named: !!document.querySelector('.sel-bar')._tips && [...document.querySelectorAll('.sel-bar button')].every((x) => x.getAttribute('aria-label')) }; })()""")
     print('selection bar:', bar)
     assert bar['l'] >= bar['lo'] - 1 and bar['r'] <= bar['hi'] + 1 and bar['dr'] <= bar['hi'] + 1
     assert not bar['compact'] or bar['named'], 'icons-only bar should name its buttons on press and hold'
