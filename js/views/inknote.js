@@ -689,7 +689,8 @@ export function mount(el, params, ctx) {
       <div class="tbl-steps"><span>Columns</span><button type="button" class="icon-btn sm" data-c="-1" aria-label="Fewer columns">−</button><strong id="tb-c">${cols}</strong><button type="button" class="icon-btn sm" data-c="1" aria-label="More columns">+</button></div>
       <label class="pp-switch"><span>Shaded header row</span><input type="checkbox" role="switch" id="tb-h" ${header ? raw('checked') : ''}></label>
       <div class="tbl-preview" id="tb-p" aria-hidden="true"></div>
-      ${existing ? '' : html`<button type="button" class="btn btn-primary btn-block" data-go>Add table</button>`}`}`, { label: 'Table', width: 280, keepFocus: false });
+      ${existing?.cw ? html`<button type="button" class="btn btn-ghost btn-block" data-even>Make columns even</button>` : ''}
+      ${existing ? html`<p class="hint" style="margin:0">To change a column's width, select the table with Move and drag the handle on its line.</p>` : html`<button type="button" class="btn btn-primary btn-block" data-go>Add table</button>`}`}`, { label: 'Table', width: 280, keepFocus: false });
     let applied = `${rows}/${cols}/${header}`;
     const paint = () => {
       $('#tb-r', p.el).textContent = rows;
@@ -703,6 +704,8 @@ export function mount(el, params, ctx) {
     $('#tb-h', p.el).onchange = (e) => { header = e.target.checked; paint(); };
     const go = p.el.querySelector('[data-go]');
     if (go) go.onclick = () => { p.close(); placeSticker({ type: 'table', rows, cols, header }); };
+    const even = p.el.querySelector('[data-even]');
+    if (even) even.onclick = () => { surface?.updateTable(existing.id, { even: true }); even.remove(); };
     paint();
   }
 

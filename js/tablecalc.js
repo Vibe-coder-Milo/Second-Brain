@@ -428,3 +428,43 @@ export function jsonTableResults(t) {
   const res = grid.some((l) => l.some(isFormula)) ? evalGrid(grid, { body: header ? 1 : 0, fmts }) : null;
   return (r, i) => (res ? res[r]?.[at[r]?.[i]] || null : null);
 }
+
+// A drawn table's columns (handwritten pages, whiteboards) as [left, width]
+// in its own units. `o.cw` holds each column's share of the width; without it
+// the columns are even.
+export function tableCols(o) {
+  const n = Math.max(1, o.cols | 0);
+  let f = Array.isArray(o.cw) && o.cw.length === n ? o.cw.map((x) => Math.max(0, Number(x) || 0)) : null;
+  const sum = f ? f.reduce((a, b) => a + b, 0) : 0;
+  f = f && sum > 0 ? f.map((x) => x / sum) : Array(n).fill(1 / n);
+  let x = 0;
+  return f.map((fr) => { const c = [x, fr * o.w]; x += fr * o.w; return c; });
+}
+// The column under x (in the table's own units).
+export function colAt(o, x) {
+  const cs = tableCols(o);
+  for (let i = 0; i < cs.length; i++) if (x < cs[i][0] + cs[i][1]) return i;
+  return cs.length - 1;
+}
+// New widths in the table's units -> { w, cw } (cw left out when even).
+export function withWidths(widths) {
+  const w = widths.reduce((a, b) => a + b, 0);
+  const even = widths.every((x) => Math.abs(x - widths[0]) < 0.5);
+  return { w, cw: even ? null : widths.map((x) => Math.round((x / w) * 10000) / 10000) };
+}
+
+// A row moved up or down a place (rows a and b, counted from 1 with the
+// header as row 1, swap): single cells named in a sum follow it, like a
+// spreadsheet (=B3 becomes =B4). Runs (B2:B6) stay as they are, and words in
+// quotes are left alone.
+export function swapRowRefs(src, a, b) {
+  if (!isFormula(src)) return src;
+  return String(src).split(/("[^"]*"|“[^”]*”)/).map((part, i) => {
+    if (i % 2) return part;
+    return part.replace(/(^|[^A-Za-z0-9:])([A-Za-z]{1,2})(\d{1,3})(?![\d:(A-Za-z])/g, (m, pre, col, row, at, whole) => {
+      if (whole[at + m.length] === ':' || pre === ':') return m;
+      const r = Number(row);
+      return `${pre}${col}${r === a ? b : r === b ? a : r}`;
+    });
+  }).join('');
+}

@@ -16,6 +16,7 @@ import { icons } from '../icons.js';
 import { tooltips } from '../ui.js';
 import { compressImage } from '../images.js';
 import { hasCalc, workOut } from '../inkcalc.js';
+import { tableCols, colAt, withWidths } from '../tablecalc.js';
 
 const r2 = (v) => Math.round(v * 100) / 100;
 // A pen's smoothing and pressure settings, kept on each stroke it draws.
@@ -675,6 +676,7 @@ export class InkSurface {
     this.drawing = null;
     if (d.kind === 'erase') { if (d.any) this.undo(); else this.undoStack.pop(); }
     if (d.kind === 'move') this.endMove(d);
+    if (d.kind === 'colw') this.endColWidth(d);
     if (d.kind === 'laser') d.trail.end = performance.now();
     this.clearWet();
     this.updateTouchAction();
@@ -835,6 +837,8 @@ export class InkSurface {
     } else if (d.kind === 'move') {
       const [x, y] = this.toPage(e);
       this.dragMove(x, y);
+    } else if (d.kind === 'colw') {
+      this.dragColWidth(this.toPage(e)[0]);
     } else if (d.kind === 'tap') {
       [d.x2, d.y2] = this.toPage(e);
       if (d.hit && this.textArea(d)) {
@@ -871,6 +875,7 @@ export class InkSurface {
     else if (d.kind === 'erase') { if (d.any) this.changed(); else this.undoStack.pop(); }
     else if (d.kind === 'lasso') this.finishLasso(d);
     else if (d.kind === 'move') { this.endMove(d); if (d.fromText) this.clearSelection(); }
+    else if (d.kind === 'colw') this.endColWidth(d);
     else if (d.kind === 'tap') {
       this.drawTextArea(null);
       const area = !d.hit && this.textArea(d);
@@ -891,6 +896,7 @@ export class InkSurface {
     this.updateTouchAction();
     if (d.kind === 'laser') { d.trail.end = performance.now(); return; }
     if (d.kind === 'move') this.endMove(d);
+    if (d.kind === 'colw') this.endColWidth(d);
     if (d.kind === 'tap') this.drawTextArea(null);
     this.clearWet();
   }
@@ -1161,6 +1167,24 @@ export class InkSurface {
     };
     handle('.br', 'scale');
     handle('.rot', 'rotate');
+    // A straight table: drag a column's line to make it wider or narrower.
+    if (one?.type === 'table' && !one.rot && one.cols > 1) {
+      tableCols(one).slice(1).forEach(([x], i) => {
+        const g = document.createElement('button');
+        g.type = 'button';
+        g.className = 'sel-col';
+        g.setAttribute('aria-label', `Column ${String.fromCharCode(65 + i)} width`);
+        g.dataset.tip = 'Drag to change the width';
+        g.style.left = `${(one.x + x - b.x) * s}px`;
+        g.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this.pageEl.setPointerCapture?.(e.pointerId);
+          this.startColWidth(e, one, i + 1);
+        });
+        box.appendChild(g);
+      });
+    }
     if (this.sel.moving) return;
     const bar = document.createElement('div');
     bar.className = 'sel-bar';
@@ -1318,11 +1342,21 @@ export class InkSurface {
     if (!o) return;
     this.snapshot();
     const rowH = o.h / o.rows;
-    const colW = o.w / o.cols;
     const rows = Math.max(1, Math.min(20, patchIn.rows ?? o.rows));
     const cols = Math.max(1, Math.min(10, patchIn.cols ?? o.cols));
     const calc = Object.fromEntries(Object.entries(patchIn.calc ?? o.calc ?? {}).filter(([c, f]) => Number(c) < cols && f));
-    Object.assign(o, { rows, cols, header: patchIn.header ?? o.header, h: rowH * rows, w: Math.min(PAGE_W - o.x - 10, colW * cols), t: Date.now() });
+    // Each column keeps its width; a new one gets the average width; the
+    // table is kept on the page. `even` puts the widths back to even.
+    let widths = tableCols(o).map(([, w]) => w);
+    if (patchIn.even) widths = widths.map(() => o.w / o.cols);
+    const avg = widths.reduce((a, b) => a + b, 0) / widths.length;
+    widths = Array.from({ length: cols }, (_, i) => widths[i] ?? avg);
+    const room = PAGE_W - o.x - 10;
+    const total = widths.reduce((a, b) => a + b, 0);
+    if (total > room) widths = widths.map((w) => (w * room) / total);
+    const { w, cw } = withWidths(widths);
+    Object.assign(o, { rows, cols, header: patchIn.header ?? o.header, h: rowH * rows, w, t: Date.now() });
+    if (cw) o.cw = cw; else delete o.cw;
     if (Object.keys(calc).length) o.calc = calc; else delete o.calc;
     const fmt = Object.fromEntries(Object.entries(patchIn.fmt ?? o.fmt ?? {}).filter(([c, f]) => Number(c) < cols && f));
     if (Object.keys(fmt).length) o.fmt = fmt; else delete o.fmt;
@@ -1381,6 +1415,78 @@ export class InkSurface {
       strokes: new Set(this.data.strokes.filter((s) => this.editable(s) && inside(strokeBox(s))).map((s) => s.id)),
       objects: new Set(this.data.objects.filter((o) => o.id !== table.id && o.type !== 'table' && this.editable(o) && inside(objBox(o))).map((o) => o.id)),
     };
+  }
+
+  // Dragging the line before column k of a handwritten table: that column
+  // gets wider or narrower and the columns after it, with what's written in
+  // them, move along (like a spreadsheet). The table stays on the page.
+  startColWidth(e, o, k) {
+    this.snapshot();
+    const cols = tableCols(o);
+    const cx = (b) => b.x + b.w / 2;
+    const inTable = (b) => b.y + b.h / 2 > o.y && b.y + b.h / 2 < o.y + o.h && cx(b) > o.x && cx(b) < o.x + o.w;
+    const after = (b) => inTable(b) && colAt(o, cx(b) - o.x) >= k;
+    // The writing that moves is worked on as copies (the undo step keeps the
+    // originals); the copies get new ids when the drag ends.
+    const strokes = [];
+    this.data.strokes = this.data.strokes.map((st) => {
+      if (!this.editable(st) || !after(strokeBox(st))) return st;
+      const copy = { ...st, pts: st.pts.slice() };
+      strokes.push({ st: copy, orig: st, pts: st.pts });
+      return copy;
+    });
+    this.drawing = {
+      pointerId: e.pointerId, kind: 'colw', o, k, x0: this.toPage(e)[0], dx: 0,
+      widths: cols.map(([, w]) => w), w0: o.w, cw0: o.cw, strokes,
+      objects: this.data.objects.filter((x) => x.id !== o.id && x.type !== 'table' && this.editable(x) && after(objBox(x))).map((x) => ({ x, x0: x.x })),
+    };
+    this.sel.moving = true;
+    this.updateTouchAction();
+  }
+
+  dragColWidth(x) {
+    const d = this.drawing;
+    const { o, k } = d;
+    const room = PAGE_W - o.x - 10;
+    const rest = d.widths.reduce((a, b) => a + b, 0) - d.widths[k - 1];
+    const wk = Math.max(48, Math.min(room - rest, d.widths[k - 1] + (x - d.x0)));
+    const dx = wk - d.widths[k - 1];
+    const widths = d.widths.map((w, i) => (i === k - 1 ? wk : w));
+    const { w, cw } = withWidths(widths);
+    o.w = w;
+    if (cw) o.cw = cw; else delete o.cw;
+    d.dx = dx;
+    for (const { st, pts } of d.strokes) st.pts = pts.map((v, i) => (i % 3 === 0 ? r2(v + dx) : v));
+    for (const it of d.objects) it.x.x = it.x0 + dx;
+    this.sel.box = this.selBox();
+    this.renderMain();
+    this.drawSelection();
+  }
+
+  endColWidth(d) {
+    this.drawing = null;
+    const sel = this.sel;
+    if (sel) sel.moving = false;
+    if (Math.abs(d.dx) < 0.5) {
+      d.o.w = d.w0;
+      if (d.cw0) d.o.cw = d.cw0; else delete d.o.cw;
+      const back = new Map(d.strokes.map(({ st, orig }) => [st, orig]));
+      this.data.strokes = this.data.strokes.map((st) => back.get(st) || st);
+      for (const it of d.objects) it.x.x = it.x0;
+      this.undoStack.pop();
+    } else {
+      // Moved writing gets new ids (the old ones are tombed), as in endMove.
+      const now = Date.now();
+      const moved = new Set(d.strokes.map(({ st }) => st));
+      for (const st of moved) { this.data.tomb.push(st.id); st.id = uid('k'); }
+      for (const it of d.objects) it.x.t = now;
+      d.o.t = now;
+    }
+    if (sel) sel.box = this.selBox();
+    this.updateTouchAction();
+    this.renderMain();
+    this.drawSelection();
+    if (Math.abs(d.dx) >= 0.5) this.changed();
   }
 
   startMove(e, x, y, mode) {

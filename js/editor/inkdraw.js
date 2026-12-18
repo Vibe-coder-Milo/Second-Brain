@@ -11,7 +11,7 @@ import { labelMap } from '../model.js';
 import { isDarkUI, darkInk, darkHighlight } from '../theme.js';
 import { pdfAreaReady } from '../pdfview.js';
 import { fontCss, fontIdsIn, loadFonts, BOX_FONT, BOX_SIZE, TEXT_SIZE } from '../fonts.js';
-import { jsonTableResults } from '../tablecalc.js';
+import { jsonTableResults, tableCols } from '../tablecalc.js';
 
 export { darkInk };
 
@@ -361,13 +361,13 @@ function rotated(ctx, o, fn) {
 
 // A handwritten table's sums (inkcalc.js): worked-out cells get a light wash
 // and the answer; the column's sum shows small in its top cell.
-function drawTableSums(ctx, o, c, rh, cw) {
+function drawTableSums(ctx, o, c, rh, cols) {
   const calc = o.calc || {};
   const body = o.header ? 1 : 0;
   const totalRow = o.total && o.rows - 1 > body ? o.rows - 1 : -1;
   if (!Object.keys(calc).length && totalRow < 0) return;
   ctx.fillStyle = `${c}0F`;
-  for (const k of Object.keys(calc)) { const col = Number(k); if (col < o.cols) ctx.fillRect(col * cw, body * rh, cw, (o.rows - body) * rh); }
+  for (const k of Object.keys(calc)) { const col = Number(k); if (col < o.cols) ctx.fillRect(cols[col][0], body * rh, cols[col][1], (o.rows - body) * rh); }
   if (totalRow >= 0) { ctx.fillStyle = `${c}14`; ctx.fillRect(0, totalRow * rh, o.w, rh); ctx.strokeStyle = c; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(0, totalRow * rh + 3); ctx.lineTo(o.w, totalRow * rh + 3); ctx.stroke(); }
   ctx.save();
   ctx.textBaseline = 'middle';
@@ -378,10 +378,10 @@ function drawTableSums(ctx, o, c, rh, cw) {
     const [r, col] = k.split(',').map(Number);
     if (r >= o.rows || col >= o.cols || !text) continue;
     let t = text;
-    const room = cw - 20;
+    const room = cols[col][1] - 20;
     while (t.length > 1 && ctx.measureText(t).width > room) t = t.slice(0, -1);
     if (t !== text) t = `${t.slice(0, -1)}…`;
-    ctx.fillText(t, col * cw + 10, r * rh + rh / 2 + 1);
+    ctx.fillText(t, cols[col][0] + 10, r * rh + rh / 2 + 1);
   }
   ctx.font = `600 ${Math.max(11, Math.min(15, rh * 0.2))}px ${fontCss('Overpass')}`;
   ctx.textAlign = 'right';
@@ -389,7 +389,7 @@ function drawTableSums(ctx, o, c, rh, cw) {
   ctx.globalAlpha = 0.75;
   for (const [k, f] of Object.entries(calc)) {
     const col = Number(k);
-    if (col < o.cols) ctx.fillText(String(f).replace(/^=/, '= ').replace(/-/g, '−').replace(/\*/g, '×').replace(/\//g, '÷'), (col + 1) * cw - 6, 5);
+    if (col < o.cols) ctx.fillText(String(f).replace(/^=/, '= ').replace(/-/g, '−').replace(/\*/g, '×').replace(/\//g, '÷'), cols[col][0] + cols[col][1] - 6, 5);
   }
   ctx.restore();
 }
@@ -399,17 +399,17 @@ export function drawObject(ctx, o, { redraw } = {}) {
     rotated(ctx, o, () => {
       const c = tint(o.c || '#4A6E8C');
       const rh = o.h / o.rows;
-      const cw = o.w / o.cols;
+      const cols = tableCols(o);
       if (o.header) { ctx.fillStyle = `${c}1F`; ctx.fillRect(0, 0, o.w, rh); }
       ctx.strokeStyle = c;
       ctx.lineWidth = 1.6;
       ctx.beginPath();
       for (let r = 1; r < o.rows; r++) { ctx.moveTo(0, r * rh); ctx.lineTo(o.w, r * rh); }
-      for (let k = 1; k < o.cols; k++) { ctx.moveTo(k * cw, 0); ctx.lineTo(k * cw, o.h); }
+      for (let k = 1; k < o.cols; k++) { ctx.moveTo(cols[k][0], 0); ctx.lineTo(cols[k][0], o.h); }
       ctx.stroke();
       ctx.lineWidth = 2;
       ctx.strokeRect(0, 0, o.w, o.h);
-      drawTableSums(ctx, o, c, rh, cw);
+      drawTableSums(ctx, o, c, rh, cols);
     });
     return;
   }
@@ -708,26 +708,46 @@ export function drawRichText(ctx, doc, x, y, width, { size = BOX_SIZE, font = BO
       case 'horizontalRule': ctx.fillStyle = soft; ctx.fillRect(px, cy + size * 0.5, pw, 1.5); cy += size * 1.1; break;
       case 'table': {
         const rows = b.content || [];
-        const cols = Math.max(1, ...rows.map((r) => (r.content || []).length));
-        const cw = pw / cols;
+        const span = (cell) => cell.attrs?.colspan || 1;
+        const cols = Math.max(1, ...rows.map((r) => (r.content || []).reduce((n, cell) => n + span(cell), 0)));
+        // Widths set by dragging (screen pixels) as a share of the 688 px a
+        // typed page is laid out at; columns without one share the rest.
+        const set = Array(cols).fill(0);
+        for (const r of rows) {
+          let c = 0;
+          for (const cell of r.content || []) {
+            (cell.attrs?.colwidth || []).forEach((w, k) => { if (w > 0 && c + k < cols && !set[c + k]) set[c + k] = w; });
+            c += span(cell);
+          }
+        }
+        const fixed = set.reduce((a, w) => a + w, 0);
+        const free = set.filter((w) => !w).length;
+        const ref = free ? Math.max(688, fixed + free * 60) : Math.max(688, fixed);
+        const ws = set.map((w) => ((w || (ref - fixed) / free) * pw) / ref);
+        const xs = ws.map((_, i) => ws.slice(0, i).reduce((a, w) => a + w, 0));
+        // Each cell's left edge and width, column by column (merged cells span).
+        const place = (r) => { let c = 0; return (r.content || []).map((cell) => { const at = Math.min(c, cols - 1); const n = span(cell); c += n; return [px + xs[at], ws.slice(at, at + n).reduce((a, w) => a + w, 0)]; }); };
         const calc = jsonTableResults(b);
         for (const [ri, r] of rows.entries()) {
           const top = cy;
           let rowH = 0;
+          const at = place(r);
           (r.content || []).forEach((cell, ci) => {
+            const [cx, cw] = at[ci];
             const save = cy;
             cy = top + size * 0.35;
             const head = cell.type === 'tableHeader';
             const x = calc(ri, ci);
             const ps = x ? [{ type: 'paragraph', content: x.text ? [{ type: 'text', text: x.text }] : [] }] : cell.content || [];
-            for (const p of ps) cy += paragraph(runsOf(p, { ...st, bold: head, size: size * 0.92 }), px + ci * cw + size * 0.4, cw - size * 0.8);
+            for (const p of ps) cy += paragraph(runsOf(p, { ...st, bold: head, size: size * 0.92 }), cx + size * 0.4, cw - size * 0.8);
             rowH = Math.max(rowH, cy - top + size * 0.35);
             cy = save;
           });
           (r.content || []).forEach((cell, ci) => {
+            const [cx, cw] = at[ci];
             const bg = cell.attrs?.background || (cell.type === 'tableHeader' ? (dark ? '#26384A' : '#EEF2F1') : null);
-            if (bg) { ctx.save(); ctx.globalCompositeOperation = 'destination-over'; ctx.fillStyle = bg; ctx.fillRect(px + ci * cw, top, cw, rowH); ctx.restore(); }
-            ctx.strokeStyle = soft; ctx.lineWidth = 1; ctx.strokeRect(px + ci * cw, top, cw, rowH);
+            if (bg) { ctx.save(); ctx.globalCompositeOperation = 'destination-over'; ctx.fillStyle = bg; ctx.fillRect(cx, top, cw, rowH); ctx.restore(); }
+            ctx.strokeStyle = soft; ctx.lineWidth = 1; ctx.strokeRect(cx, top, cw, rowH);
           });
           cy = top + rowH;
         }

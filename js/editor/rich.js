@@ -15,12 +15,13 @@ import { labelMap, titleIndex, LABEL_COLORS } from '../model.js';
 import { docToMarkdown, findDue } from '../doc.js';
 import { stickerDef, stickerSVG, labelDef, postitColor } from '../stickers.js';
 import { esc, toast } from '../util.js';
+import { tooltips } from '../ui.js';
 import { darkInk, darkHighlight } from '../theme.js';
 import { FONTS, fontCss } from '../fonts.js';
 import { compressImage } from '../images.js';
 import { imagesIn } from '../clipimages.js';
 import { icons } from '../icons.js';
-import { isFormula, evalGrid, sameRow, colLetter, parseNum, ERRORS } from '../tablecalc.js';
+import { isFormula, evalGrid, sameRow, colLetter, parseNum, ERRORS, swapRowRefs } from '../tablecalc.js';
 
 // The fonts live in fonts.js; re-exported for the toolbar and note screen.
 export { FONTS, fontCss };
@@ -879,6 +880,120 @@ export function sortTable(editor, down = false) {
   return true;
 }
 
+// Move the row the cursor is in up (-1) or down (+1) a place, under the
+// header. Single cells named in the table's sums follow the row (=B3 -> =B4).
+export function moveRow(editor, dir) {
+  const t = tableAt(editor.state);
+  if (!t || t.row < t.body) return false;
+  const to = t.row + dir;
+  if (to < t.body || to >= t.grid.length) return false;
+  const schema = editor.state.schema;
+  const rows = [];
+  t.node.forEach((row) => rows.push(row));
+  [rows[t.row], rows[to]] = [rows[to], rows[t.row]];
+  const fix = (cell) => {
+    const f = cell.textContent.trim();
+    if (!isFormula(f)) return cell;
+    const g = swapRowRefs(f, t.row + 1, to + 1);
+    return g === f ? cell : cell.type.create(cell.attrs, para(schema, g), cell.marks);
+  };
+  const order = rows.map((row) => {
+    const cells = [];
+    row.forEach((cell) => cells.push(fix(cell)));
+    return row.type.create(row.attrs, cells, row.marks);
+  });
+  const table = t.node.type.create(t.node.attrs, order, t.node.marks);
+  const tr = editor.state.tr.replaceWith(t.pos, t.pos + t.node.nodeSize, table);
+  // The cursor goes with the row.
+  const g = tableGrid(table);
+  const cl = g.cells[to]?.[Math.max(0, t.col)] || g.cells[to]?.[0];
+  if (cl) tr.setSelection(TextSelection.near(tr.doc.resolve(cellText(t.pos + cl.off))));
+  editor.view.dispatch(tr.scrollIntoView());
+  editor.view.focus();
+  return true;
+}
+
+// Set the width of column `col` (in screen pixels) in the table at `tablePos`;
+// null clears every column (even widths). Merged cells keep a width per
+// column they cover.
+function setColWidth(view, tablePos, col, w) {
+  const table = view.state.doc.nodeAt(tablePos);
+  if (!table || table.type.name !== 'table') return;
+  const tr = view.state.tr;
+  table.forEach((row, rOff) => {
+    let c = 0;
+    row.forEach((cell, cOff) => {
+      const span = cell.attrs.colspan || 1;
+      const at = tablePos + 2 + rOff + cOff;
+      if (w == null) {
+        if (cell.attrs.colwidth) tr.setNodeMarkup(at, undefined, { ...cell.attrs, colwidth: null });
+      } else if (col >= c && col < c + span) {
+        const cw = (cell.attrs.colwidth || Array(span).fill(0)).slice();
+        cw[col - c] = w;
+        tr.setNodeMarkup(at, undefined, { ...cell.attrs, colwidth: cw });
+      }
+      c += span;
+    });
+  });
+  if (tr.docChanged) view.dispatch(tr);
+}
+export function evenColumns(editor) {
+  const t = tableAt(editor.state);
+  if (!t) return false;
+  const any = t.cells.some((line) => line.some((cl) => cl?.node.attrs.colwidth?.some((x) => x > 0)));
+  if (any) setColWidth(editor.view, t.pos, 0, null);
+  return any;
+}
+
+// The handle on a column's line (shown while the cursor is in the table):
+// drag it with a finger, the Pencil or a mouse to make the column wider or
+// narrower. The column's own width is set; columns without one share the rest.
+function colGrip(ext, col) {
+  const g = document.createElement('span');
+  g.className = 'tt-grip';
+  g.contentEditable = 'false';
+  g.setAttribute('role', 'separator');
+  g.setAttribute('aria-label', `Column ${colLetter(col)} width`);
+  g.addEventListener('pointerdown', (e) => {
+    const view = ext.editor?.view;
+    const tableEl = g.closest('table');
+    const cell = g.closest('td, th');
+    if (!view || !tableEl || !cell) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const cols = [...tableEl.querySelectorAll('colgroup > col')];
+    const colEl = cols[col];
+    const n = cols.length;
+    const room = (tableEl.parentElement?.clientWidth || tableEl.offsetWidth) - (n - 1) * 48;
+    const start = e.clientX;
+    // A cell spanning columns: this column's share of it.
+    const w0 = colEl?.getBoundingClientRect().width || cell.getBoundingClientRect().width / (Number(cell.getAttribute('colspan')) || 1);
+    let w = w0;
+    g.setPointerCapture?.(e.pointerId);
+    g.classList.add('on');
+    const move = (ev) => {
+      w = Math.round(Math.max(48, Math.min(Math.max(48, room), w0 + ev.clientX - start)));
+      if (colEl) colEl.style.width = `${w}px`;
+    };
+    const up = () => {
+      g.removeEventListener('pointermove', move);
+      g.removeEventListener('pointerup', up);
+      g.removeEventListener('pointercancel', up);
+      g.classList.remove('on');
+      if (Math.abs(w - w0) < 2) return;
+      let pos = null;
+      try { pos = view.posAtDOM(tableEl, 0); } catch { /* gone */ }
+      if (pos == null) return;
+      const $p = view.state.doc.resolve(pos);
+      for (let d = $p.depth; d >= 0; d--) if ($p.node(d).type.name === 'table') { setColWidth(view, d ? $p.before(d) : 0, col, w); return; }
+    };
+    g.addEventListener('pointermove', move);
+    g.addEventListener('pointerup', up);
+    g.addEventListener('pointercancel', up);
+  });
+  return g;
+}
+
 function tableBarDom(ext) {
   const bar = document.createElement('div');
   bar.className = 'tt-bar';
@@ -886,9 +1001,12 @@ function tableBarDom(ext) {
   bar.innerHTML = `<button type="button" class="tt-b" data-tt="row" aria-label="Add a row">${icons.plus({ size: 15 })}Row</button>`
     + `<button type="button" class="tt-b" data-tt="col" aria-label="Add a column">${icons.plus({ size: 15 })}Column</button>`
     + '<button type="button" class="tt-b" data-tt="sum" aria-label="Work out a column: difference, total and more"><span class="tt-fx" aria-hidden="true">=</span>Work it out</button>'
+    + `<button type="button" class="tt-b tt-i" data-tt="up" aria-label="Move row up">${icons.up({ size: 16 })}</button>`
+    + `<button type="button" class="tt-b tt-i" data-tt="down" aria-label="Move row down">${icons.down({ size: 16 })}</button>`
     + `<button type="button" class="tt-b" data-tt="more" aria-label="More table options">${icons.more({ size: 15 })}</button>`;
   // Keep the cursor in the table for mouse clicks (touch taps must keep their click).
   bar.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') e.preventDefault(); });
+  tooltips(bar);
   bar.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-tt]');
     const editor = ext.editor;
@@ -898,6 +1016,10 @@ function tableBarDom(ext) {
     if (kind === 'row') addRowEnd(editor);
     else if (kind === 'col') addColEnd(editor);
     else if (kind === 'sum') await workItOut(editor, b);
+    else if (kind === 'up' || kind === 'down') {
+      const t = tableAt(editor.state);
+      if (!moveRow(editor, kind === 'up' ? -1 : 1)) toast(t && t.row >= 0 && t.row < t.body ? 'The header row stays at the top.' : `This row is already at the ${kind === 'up' ? 'top' : 'bottom'}.`);
+    }
     else (await import('./toolbar.js')).tableMenu(editor, b);
   });
   return bar;
@@ -914,7 +1036,14 @@ function tableDecos(st, ext) {
     const tEnd = t.pos + t.node.nodeSize;
     if (editable && head > t.pos && head < tEnd) {
       decos.push(Decoration.node(t.pos, tEnd, { class: 'tt-on' }));
-      t.cells[0].forEach((cl, c) => { if (cl) decos.push(Decoration.node(t.pos + cl.off, t.pos + cl.off + cl.node.nodeSize, { class: 'tt-col', 'data-col': colLetter(c) })); });
+      const width = Math.max(...t.grid.map((l) => l.length));
+      t.cells[0].forEach((cl, c) => {
+        if (!cl) return;
+        decos.push(Decoration.node(t.pos + cl.off, t.pos + cl.off + cl.node.nodeSize, { class: 'tt-col', 'data-col': colLetter(c) }));
+        // A handle on the line at the right of this cell (not the table's edge).
+        const last = c + (cl.node.attrs.colspan || 1) - 1;
+        if (last < width - 1) decos.push(Decoration.widget(t.pos + cl.off + 1, () => colGrip(ext, last), { side: -1, key: `tt-grip-${last}`, ignoreSelection: true, stopEvent: () => true }));
+      });
       decos.push(Decoration.widget(tEnd, () => tableBarDom(ext), { side: -1, key: 'tt-bar', ignoreSelection: true, stopEvent: () => true }));
     }
     if (!t.res) continue;

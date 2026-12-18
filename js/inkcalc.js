@@ -8,7 +8,7 @@
 // page, its pictures, exports and other devices show them without reading
 // again. ink.js calls `workOut` a moment after the writing changes.
 
-import { evalGrid, colLetter } from './tablecalc.js';
+import { evalGrid, colLetter, colAt } from './tablecalc.js';
 import { strokeBox } from './editor/inkdraw.js';
 
 export const hasCalc = (o) => o?.type === 'table' && (!!o.total || Object.keys(o.calc || {}).length > 0);
@@ -32,14 +32,13 @@ const keyOf = (strokes) => strokes.map((s) => s.id).sort().join(' ');
 export function cellStrokes(o, strokes) {
   const out = new Map();
   const rh = o.h / o.rows;
-  const cw = o.w / o.cols;
   for (const s of strokes) {
     if (s.t === 'hl' || s.shape || (s.pts?.length || 0) < 3) continue;
     const b = strokeBox(s);
     const cx = b.x + b.w / 2 - o.x;
     const cy = b.y + b.h / 2 - o.y;
     if (cx <= 0 || cy <= 0 || cx >= o.w || cy >= o.h) continue;
-    const k = `${Math.floor(cy / rh)},${Math.floor(cx / cw)}`;
+    const k = `${Math.floor(cy / rh)},${colAt(o, cx)}`;
     if (!out.has(k)) out.set(k, []);
     out.get(k).push(s);
   }

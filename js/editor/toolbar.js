@@ -149,6 +149,8 @@ export function tableMenu(editor, anchor) {
   const shades = ['#FFF1B8', '#D7F2E1', '#CFE0F5', '#FFD6D6', '#EEF2F1'];
   const p = popover(anchor, `${html`<div class="pop-head">Table</div>
     <div class="pop-grid2">${items.map(([n], i) => html`<button type="button" class="pop-item" data-i="${i}">${n}</button>`)}</div>
+    <div class="pop-head">Rows and columns</div>
+    <div class="pop-grid2"><button type="button" class="pop-item" data-move="-1">Move row up</button><button type="button" class="pop-item" data-move="1">Move row down</button><button type="button" class="pop-item" data-even>Make columns even</button></div>
     <div class="pop-head">Sort rows by this column</div>
     <div class="pop-grid2"><button type="button" class="pop-item" data-sort="up">A to Z, smallest first</button><button type="button" class="pop-item" data-sort="down">Z to A, largest first</button></div>
     <div class="pop-row"><span class="muted" style="font-size:13px">Shading</span>${shades.map((c) => html`<button type="button" class="swatch sm" data-shade="${c}" style="background:${c}" aria-label="Shade cells"></button>`)}<button type="button" class="swatch sm none" data-shade="" aria-label="No shading"></button></div>
@@ -156,6 +158,8 @@ export function tableMenu(editor, anchor) {
   p.el.querySelectorAll('[data-i]').forEach((b) => { b.onclick = () => { items[Number(b.dataset.i)][1](editor.chain().focus()).run(); p.close(); }; });
   p.el.querySelectorAll('[data-shade]').forEach((b) => { b.onclick = () => { editor.chain().focus().setCellAttribute('background', b.dataset.shade || null).run(); p.close(); }; });
   p.el.querySelector('[data-del]').onclick = () => { editor.chain().focus().deleteTable().run(); p.close(); };
+  p.el.querySelectorAll('[data-move]').forEach((b) => { b.onclick = () => { p.close(); if (!R.moveRow(editor, Number(b.dataset.move))) toast('This row can’t move further that way.'); }; });
+  p.el.querySelector('[data-even]').onclick = () => { p.close(); if (!R.evenColumns(editor)) toast('The columns are already even.'); else editor.commands.focus(); };
   p.el.querySelectorAll('[data-sort]').forEach((b) => { b.onclick = () => { p.close(); if (!R.sortTable(editor, b.dataset.sort === 'down')) toast('Put the cursor in a column with two or more rows to sort.'); else editor.commands.focus(); }; });
 }
 
