@@ -15,11 +15,12 @@ Open Claude Code on this repo (`Vibe-coder-Milo/Second-Brain`) and paste:
 `CLAUDE.md` loads by itself in every session. This file is not automatic, so
 ask for it by name.
 
-## Where things stand (18 Dec 2026)
+## Where things stand (19 Dec 2026)
 
 - Live app: https://vibe-coder-milo.github.io/Second-Brain/
-- Version: service worker `sb-v30.6` on `main` (18 Dec 2026: tables that grow and work out sums, typed and handwritten, with Show as, Excel-style functions and sorting; short button names with shortcuts at the top of every screen. Before that, 30.4 and 30.5 built every item of the hands-on review).
-- Tests: about 106 runs in Chromium (`cd tests && ./runall.sh`, about 30
+- Version: service worker `sb-v30.7` on `main` (19 Dec 2026: column widths and moving rows in tables, tables with sums on whiteboards, and a QA pass. Before that, 30.6 tables with sums and button names; 30.4 and 30.5 the hands-on review).
+- **The owner asked to pause new features after 30.7.** Fix what's reported; offer the list below only when they ask.
+- Tests: about 108 runs in Chromium (`cd tests && ./runall.sh`, about 30
   minutes) plus a set in Safari's engine (`./runall.sh --webkit`).
 - Everything the owner asked for so far is built. The list, by date, is in
   `CLAUDE.md` under "Requests from the owner".
@@ -49,6 +50,23 @@ ask for it by name.
 ## Candidates for 2.0
 
 Nothing here has been asked for yet. Let the owner choose.
+
+- **Suggested on 19 Dec 2026 as a demanding everyday user** (after 30.7;
+  ranked, the first three recommended):
+  1. Find in this note (⌘F / a search button): every match marked in a long
+     typed note, PDF or handwritten note, with next and previous.
+  2. A safety check on Today once a month: make a backup to Files, check the
+     recovery code exists, token expiry (open review item 12).
+  3. Conflict copies with **Compare** side by side and **Keep this one**.
+  4. Pin favourite notes at the top of the side menu (research idea 9).
+  5. Add a task's due date to Apple Calendar (an .ics file per task or
+     list; a web app can't send reminders by itself without a server).
+  6. Charts from a table column (bar or line), drawn on the device.
+  7. Your own paper: planner and template pages for handwritten notes
+     (research idea 5).
+  8. Links to a page inside a handwritten note (research idea 6).
+  Not possible for a web app on iPad: Pencil double-tap to switch tools,
+  home-screen widgets, Siri, the share sheet.
 
 - **From the research report** (not built yet):
   - 5: your own paper (custom page templates);

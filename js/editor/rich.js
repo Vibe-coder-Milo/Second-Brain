@@ -885,8 +885,11 @@ export function sortTable(editor, down = false) {
 export function moveRow(editor, dir) {
   const t = tableAt(editor.state);
   if (!t || t.row < t.body) return false;
+  // A total row at the bottom stays there (like sorting), so it keeps adding up every row.
+  const last = t.grid.length - 1;
+  const end = last > t.body && totalRow(t.grid[last]) ? last - 1 : last;
   const to = t.row + dir;
-  if (to < t.body || to >= t.grid.length) return false;
+  if (t.row > end || to < t.body || to > end) return false;
   const schema = editor.state.schema;
   const rows = [];
   t.node.forEach((row) => rows.push(row));
@@ -1018,7 +1021,13 @@ function tableBarDom(ext) {
     else if (kind === 'sum') await workItOut(editor, b);
     else if (kind === 'up' || kind === 'down') {
       const t = tableAt(editor.state);
-      if (!moveRow(editor, kind === 'up' ? -1 : 1)) toast(t && t.row >= 0 && t.row < t.body ? 'The header row stays at the top.' : `This row is already at the ${kind === 'up' ? 'top' : 'bottom'}.`);
+      if (!moveRow(editor, kind === 'up' ? -1 : 1)) {
+        const last = t ? t.grid.length - 1 : -1;
+        const total = t && last > t.body && totalRow(t.grid[last]);
+        toast(t && t.row >= 0 && t.row < t.body ? 'The header row stays at the top.'
+          : total && t.row === last ? 'The total row stays at the bottom.'
+            : `This row is already at the ${kind === 'up' ? 'top' : 'bottom'}.`);
+      }
     }
     else (await import('./toolbar.js')).tableMenu(editor, b);
   });

@@ -260,7 +260,9 @@ export function boardSummary(data, boxOf = (id) => (data.objects || []).find((o)
     if (o.type === 'table') {
       const rows = tableShown(o).map((row) => row.map((x) => x.text.replace(/\s+/g, ' ').trim()));
       if (!rows.some((row) => row.some(Boolean))) return '';
-      return rows.map((row) => `| ${row.join(' | ')} |`).join('\n');
+      const md = rows.map((row) => `| ${row.join(' | ')} |`);
+      if (o.header !== false) md.splice(1, 0, `|${rows[0].map(() => '---|').join('')}`);
+      return md.join('\n');
     }
     return '';
   };

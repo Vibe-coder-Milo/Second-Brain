@@ -16,7 +16,7 @@ import { isDarkUI } from '../theme.js';
 import * as B from '../boarddraw.js';
 import { TEXT_SIZE } from '../fonts.js';
 import { writingIn } from '../sync.js';
-import { isFormula, sameRow, swapRowRefs, colLetter } from '../tablecalc.js';
+import { isFormula, sameRow, swapRowRefs, colLetter, ERRORS } from '../tablecalc.js';
 
 const TOOLS = [
   { id: 'select', icon: 'select', name: 'Select and move', key: 'v' },
@@ -393,7 +393,7 @@ export function mount(el, params, ctx) {
     if (o.type === 'table') {
       const shown = B.tableShown(o);
       const head = o.header !== false;
-      return html`<div class="bo bo-table ${s}" data-id="${o.id}" tabindex="0" role="button" aria-label="Table, ${shown.length} rows" style="${pos}"><table><tbody>${shown.map((row, r) => html`<tr>${row.map((x, c) => html`<td class="${head && !r ? 'th' : ''} ${x.calc ? 'calc' : ''} ${x.error ? 'err' : ''}" data-r="${r}" data-c="${c}"><div class="bt">${x.text}</div></td>`)}</tr>`)}</tbody></table></div>`;
+      return html`<div class="bo bo-table ${s}" data-id="${o.id}" tabindex="0" role="button" aria-label="Table, ${shown.length} rows" style="${pos}"><table><tbody>${shown.map((row, r) => html`<tr>${row.map((x, c) => html`<td class="${head && !r ? 'th' : ''} ${x.calc ? 'calc' : ''} ${x.error ? 'err' : ''}" data-r="${r}" data-c="${c}" ${x.error ? raw(`aria-label="${ERRORS[x.error] || 'This sum can’t be worked out'}"`) : ''}><div class="bt">${x.text}</div></td>`)}</tr>`)}</tbody></table></div>`;
     }
     if (o.type === 'frame') {
       return html`<div class="bo bo-frame ${s}" data-id="${o.id}" style="${pos};height:${o.h}px"></div>`;
@@ -1303,9 +1303,9 @@ export function mount(el, params, ctx) {
   }
 
   // ---------- Editing words ----------
-  function beginEdit(oid, { fresh = false, cell = null } = {}) {
+  function beginEdit(oid, { fresh = false, cell = null, all = false } = {}) {
     const o = obj(oid);
-    if (o?.type === 'table') { editCell(o, cell, fresh); return; }
+    if (o?.type === 'table') { editCell(o, cell, fresh, all); return; }
     const e = o?.type === 'frame' ? titleOf(oid) : elOf(oid);
     const t = e?.querySelector('.bt');
     if (!o || !t) return;
@@ -1343,7 +1343,7 @@ export function mount(el, params, ctx) {
   // A table cell: shows its sum (not the answer) while you type. Tab goes to
   // the next cell (a new row after the last), Enter to the one below,
   // Shift+Enter starts a new line, Escape stops.
-  function editCell(o, cell, fresh) {
+  function editCell(o, cell, fresh, all = false) {
     const rows = o.cells.length;
     const cols = o.cells[0]?.length || 1;
     let [r, c] = cell || lastCell.get(o.id) || [0, 0];
@@ -1366,7 +1366,9 @@ export function mount(el, params, ctx) {
     t.focus({ preventScroll: true });
     const range = document.createRange();
     range.selectNodeContents(t);
-    range.collapse(false);
+    // Arriving with Tab or Enter selects what's there (typing replaces it, as
+    // in a spreadsheet); a tap puts the cursor at the end.
+    if (!all) range.collapse(false);
     const s = window.getSelection();
     s.removeAllRanges();
     s.addRange(range);
@@ -1378,7 +1380,7 @@ export function mount(el, params, ctx) {
       let next = null;
       if (ev.key === 'Tab') {
         ev.preventDefault();
-        next = ev.shiftKey ? (c > 0 ? [r, c - 1] : r > 0 ? [r - 1, cols - 1] : null) : (c < cols - 1 ? [r, c + 1] : [r + 1, 0]);
+        next = ev.shiftKey ? (c > 0 ? [r, c - 1] : r > 0 ? [r - 1, cols - 1] : null) : (c < cols - 1 ? [r, c + 1] : r < rows - 1 || totalAt(o) < 0 ? [r + 1, 0] : null);
       } else if (ev.key === 'Enter' && !ev.shiftKey) {
         ev.preventDefault();
         next = r < rows - 1 ? [r + 1, c] : null;
@@ -1388,7 +1390,7 @@ export function mount(el, params, ctx) {
       if (!next) { stage.focus({ preventScroll: true }); return; }
       const cur = obj(id);
       if (cur && next[0] >= cur.cells.length) { checkpoint(); addTableRow(cur); touch(cur); changed(); }
-      beginEdit(id, { cell: next });
+      beginEdit(id, { cell: next, all: true });
     };
     t.onpaste = (ev) => {
       if (t.contentEditable === 'plaintext-only') return;
@@ -1408,15 +1410,19 @@ export function mount(el, params, ctx) {
     o.cells[r][c] = v;
     touch(o);
     const body = o.header === false ? 0 : 1;
-    if (isFormula(v) && sameRow(v) && r >= body && !isFormula(before)) {
+    const err = isFormula(v) && B.tableShown(o)[r]?.[c]?.error;
+    if (!err && isFormula(v) && sameRow(v) && r >= body && !isFormula(before)) {
       const empty = [];
       for (let k = r + 1; k < o.cells.length; k++) if (!String(o.cells[k][c] || '').trim()) empty.push(k);
       if (empty.length) {
         checkpoint();
         for (const k of empty) o.cells[k][c] = v;
         toast(`Copied the sum to ${empty.length === 1 ? 'the row' : `the ${empty.length} rows`} below.`, { action: { label: 'Undo', run: () => doUndo() } });
+        changed();
+        return;
       }
     }
+    if (err) toast(ERRORS[err] || 'This sum can’t be worked out.');
     changed();
   }
 
@@ -1529,10 +1535,19 @@ export function mount(el, params, ctx) {
   }
 
   // A new last row: same-row sums (like =B-C) carry on from the row above.
+  // A last row of totals (sums, none of them same-row) stays last: a new row
+  // goes above it, and rows don't move past it.
+  const totalAt = (o) => {
+    const last = o.cells.length - 1;
+    const line = o.cells[last];
+    return last > (o.header === false ? 0 : 1) && line.some(isFormula) && !line.some((t) => isFormula(t) && sameRow(t)) ? last : -1;
+  };
   function addTableRow(o) {
-    const above = o.cells[o.cells.length - 1] || [];
+    const tot = totalAt(o);
+    const at = tot >= 0 ? tot : o.cells.length;
+    const above = o.cells[at - 1] || [];
     const body = o.header === false ? 0 : 1;
-    o.cells.push(above.map((t) => (o.cells.length > body && isFormula(t) && sameRow(t) ? t : '')));
+    o.cells.splice(at, 0, above.map((t) => (at > body && isFormula(t) && sameRow(t) ? t : '')));
   }
 
   // Header row, moving and removing the row and column last typed in.
@@ -1545,8 +1560,10 @@ export function mount(el, params, ctx) {
     const head = o.header !== false;
     const top = head ? 1 : 0;
     const items = [{ value: 'header', label: head ? 'Turn off the header row' : 'Make the first row a header' }];
-    if (r > top) items.push({ value: 'up', label: `Move row ${r + 1} up` });
-    if (r >= top && r < rows - 1) items.push({ value: 'down', label: `Move row ${r + 1} down` });
+    const tot = totalAt(o);
+    const end = tot >= 0 ? tot - 1 : rows - 1;
+    if (r > top && r <= end) items.push({ value: 'up', label: `Move row ${r + 1} up` });
+    if (r >= top && r < end) items.push({ value: 'down', label: `Move row ${r + 1} down` });
     if (rows > 1) items.push({ value: 'delrow', label: `Remove row ${r + 1}`, danger: true });
     if (cols > 1) items.push({ value: 'delcol', label: `Remove column ${colLetter(c)}`, danger: true });
     const v = await menuSheet('Table', items);

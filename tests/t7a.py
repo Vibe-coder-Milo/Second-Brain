@@ -36,7 +36,7 @@ def steps(page):
     shape = J("[...document.querySelectorAll('#n-rich table tr')].map(r => r.children.length)")
     assert shape == [4, 4, 4], shape
     # The bar under the table and the column letters.
-    assert page.locator('#n-rich .tt-bar [data-tt]').count() == 4
+    assert page.locator('#n-rich .tt-bar [data-tt]').count() == 6, 'Row, Column, Work it out, up, down, more'
     letters = J("[...document.querySelectorAll('#n-rich .tt-col')].map(c => c.dataset.col)")
     assert letters == ['A', 'B', 'C', 'D'], letters
 

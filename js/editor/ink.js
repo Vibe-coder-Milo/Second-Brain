@@ -1355,7 +1355,31 @@ export class InkSurface {
     const total = widths.reduce((a, b) => a + b, 0);
     if (total > room) widths = widths.map((w) => (w * room) / total);
     const { w, cw } = withWidths(widths);
-    Object.assign(o, { rows, cols, header: patchIn.header ?? o.header, h: rowH * rows, w, t: Date.now() });
+    // Writing in a column moves with the column's left line (as when dragging
+    // a line), so it stays in its cell and the sums still read it.
+    const before = { x: o.x, y: o.y, w: o.w, h: o.h, cols: o.cols, cw: o.cw };
+    const oldLeft = tableCols(before).map(([l]) => l);
+    const newLeft = tableCols({ cols, w, cw }).map(([l]) => l);
+    const shift = (b) => {
+      const mx = b.x + b.w / 2; const my = b.y + b.h / 2;
+      if (mx <= before.x || mx >= before.x + before.w || my <= before.y || my >= before.y + before.h) return 0;
+      const i = colAt(before, mx - before.x);
+      return i < cols ? newLeft[i] - oldLeft[i] : 0;
+    };
+    const now = Date.now();
+    this.data.strokes = this.data.strokes.map((st) => {
+      if (!this.editable(st)) return st;
+      const dx = shift(strokeBox(st));
+      if (Math.abs(dx) < 0.5) return st;
+      this.data.tomb.push(st.id);
+      return { ...st, id: uid('k'), pts: st.pts.map((v, i) => (i % 3 === 0 ? r2(v + dx) : v)) };
+    });
+    this.data.objects = this.data.objects.map((x) => {
+      if (x.id === o.id || x.type === 'table' || !this.editable(x)) return x;
+      const dx = shift(objBox(x));
+      return Math.abs(dx) < 0.5 ? x : { ...x, x: x.x + dx, t: now };
+    });
+    Object.assign(o, { rows, cols, header: patchIn.header ?? o.header, h: rowH * rows, w, t: now });
     if (cw) o.cw = cw; else delete o.cw;
     if (Object.keys(calc).length) o.calc = calc; else delete o.calc;
     const fmt = Object.fromEntries(Object.entries(patchIn.fmt ?? o.fmt ?? {}).filter(([c, f]) => Number(c) < cols && f));

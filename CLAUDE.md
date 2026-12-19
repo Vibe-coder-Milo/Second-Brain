@@ -88,7 +88,7 @@ through a private GitHub repo. Everything is encrypted on the device.
   - models: transformers and onnxruntime (`ort/`) with the model files;
   - OCR: tesseract.
 - **Service worker** (`sw.js`):
-  - Bump `VERSION` (`sb-vN`; currently `sb-v30.6`; `appupdate.newerFirst` sorts 29.10 after 29.9; small follow-ups can be `.1`, `.2` as the owner asked) on every release.
+  - Bump `VERSION` (`sb-vN`; currently `sb-v30.7`; `appupdate.newerFirst` sorts 29.10 after 29.9; small follow-ups can be `.1`, `.2` as the owner asked) on every release.
   - Add every new JS/CSS file to `SHELL`, or it won't work offline.
   - The app shows an update bar (`js/appupdate.js`). Since `sb-v30.2` a new
     version installs fresh (`cache: 'reload'`), then WAITS: Update now (or the
@@ -437,6 +437,34 @@ through a private GitHub repo. Everything is encrypted on the device.
   stroke middle inside the cell) with `readStrokes`, cached by stroke ids,
   `loose` number reading; turned tables aren't worked out. Tests stub
   `inkcalc.reader.read`. `t7a`.
+  Since `sb-v30.7` (`t7c`): **column widths**. Typed: Tiptap's TableView
+  applies cell `colwidth` (screen px; merged cells keep one per column);
+  `colGrip` widgets (`.tt-grip`, on each first-row cell but the last, only
+  with the bar) set it live on the `colgroup` and commit with `setColWidth`;
+  `evenColumns` (⋯ Make columns even) clears them; `drawRichText` turns them
+  into shares of a 688 px reference. Handwritten: `o.cw` = each column's
+  share of `o.w` (`tablecalc.tableCols`/`colAt`/`withWidths`; left out when
+  even). `.sel-col` handles on a straight selected table:
+  `startColWidth`/`dragColWidth`/`endColWidth` (kind `colw`) widen one
+  column and move the later columns' writing (copies, new ids at the end,
+  old ids tombed; never mutate strokes in place, undo shares them);
+  `updateTable` keeps widths, gives new columns the average, fits the page,
+  and moves each column's writing with its left line (Make columns even
+  too). `cellStrokes` uses `colAt`. **Moving rows** (typed): `rich.moveRow`
+  (↑ ↓ in `.tt-bar`, ⋯ Rows and columns) swaps rows under the header, never
+  past a last total row (`totalRow`), and rewrites single-cell refs with
+  `tablecalc.swapRowRefs` (runs and quoted words untouched).
+  **Whiteboard tables** (`board.js`, objects `type: 'table'`: `cells`
+  [[text]], `header` (false = none), `w`; height from the page, canvas
+  `tableHeight`): Table tool (key B; fits the screen when placed), cells
+  edited one at a time (`editCell`/`endCell`: the sum while typing; Tab next
+  cell / new row, Enter down, Shift+Enter new line, arriving by key selects
+  the cell), same-row sums copied to empty cells below (not broken ones),
+  a broken sum toasts its `ERRORS` line; selection bar Add row (above a
+  total row, same-row sums carried) / Add column (up to 12) / ⋯ `tableMenu`
+  (header, move or remove the row and column last typed in: `lastCell`).
+  `boarddraw.tableShown` (answers), `drawObject` draws it, `boardSummary`
+  gives a Markdown table. An older app version shows nothing for it.
 - **Dates in words** (`doc.findDue(text, today)`): today/tonight, tomorrow,
   the day after tomorrow, weekdays (short names only after on/by/this/next/
   before/due; "next Fri" = in next week, weeks from Monday), next week
@@ -1185,6 +1213,27 @@ Built (see "Tables and sums" above):
    a note", "All pages"/"Pages and layout" (top bar) -> "Pages", "Export as
    PDF" -> "Export" (menu items keep their longer words).
 Also: Capture's save error goes through `plainError`. Tests `t7a`, `t7b`.
+
+### 19 Dec 2026 (`sb-v30.7`: tables you can shape, QA pass)
+
+The owner asked: "30.7 - 1) build the enhancements u proposed, 2) u are a
+expert QA tester, review it, 3) you are a high expectation consumer,
+suggest any other enhancement.. I want to stop making enhancements after
+30.7 for a while". Built (see "Tables and sums"): column widths (typed and
+handwritten), moving rows (typed; ↑ ↓, chosen over dragging rows because a
+drag inside an editable table fights text selection on the iPad), tables on
+whiteboards with sums. Not built: freezing the header, charts, moving
+handwritten rows (lasso the writing instead), column widths on whiteboard
+tables (even).
+QA pass found and fixed: moving a row could push it below a total row (it
+then left the total); Tab into a whiteboard cell added to its words instead
+of replacing them; a broken whiteboard sum showed "?" with no reason and
+was copied down; Make columns even (and fitting a wider table on the page)
+moved the lines but not the writing in a handwritten table; a new
+whiteboard table ran off a phone screen; ten whiteboard tools didn't fit a
+375 px phone (they now share the row). The owner said to pause new
+features after this: offer the consumer suggestions in `docs/HANDOFF.md`
+only when they ask. Test `t7c`; `t7a` counts six buttons under a table.
 
 ## Ideas noted, not requested
 
