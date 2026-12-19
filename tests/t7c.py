@@ -95,6 +95,55 @@ def steps(page):
     d = data(); print('even', d)
     assert not d['cw'], d
     print('handwritten tables OK')
+
+    # 3. Whiteboards: a table with sums.
+    page.goto(BASE + '#/note/new?kind=board'); page.wait_for_selector('.bd-stage'); page.wait_for_timeout(500)
+    st = page.locator('#bd-stage').bounding_box()
+    page.locator('[data-tool=table]').click(); page.wait_for_timeout(150)
+    page.mouse.click(st['x'] + st['width'] / 2, st['y'] + st['height'] / 3)
+    page.wait_for_selector('.bo-table td[data-r="0"][data-c="0"] .bt[contenteditable]')
+    for i, w in enumerate(['Item', 'Price', 'Cost', 'Apples', '$5', '$3', 'Pears', '$9', '$4']):
+        page.keyboard.type(w)
+        page.keyboard.press('Tab' if i < 8 else 'Escape'); page.wait_for_timeout(120)
+    cells = lambda: J("[...document.querySelectorAll('.bo-table tr')].map(r => [...r.children].map(c => c.innerText.trim()))")
+    print('typed', cells())
+    assert cells() == [['Item', 'Price', 'Cost'], ['Apples', '$5', '$3'], ['Pears', '$9', '$4']], cells()
+    page.locator('#bd-selbar [data-sb=tcol]').click(); page.wait_for_timeout(200)
+    cell = lambda r, c: page.locator(f'.bo-table td[data-r="{r}"][data-c="{c}"]')
+    cell(0, 3).click(); page.wait_for_selector('.bo-table td[data-c="3"] .bt[contenteditable]')
+    page.keyboard.type('Left'); page.keyboard.press('Enter'); page.wait_for_timeout(120)
+    page.keyboard.type('=B-C'); page.keyboard.press('Enter'); page.wait_for_timeout(300)
+    assert 'Copied the sum' in J("document.getElementById('toast').textContent"), 'the sum goes down the column'
+    assert J("document.querySelector('.bo-table td[data-r=\"2\"][data-c=\"3\"] .bt').textContent") == '=B-C', 'the cell being typed in shows its sum'
+    page.keyboard.press('Escape'); page.wait_for_timeout(200)
+    print('sums', cells())
+    assert [r[3] for r in cells()] == ['Left', '$2', '$5'], cells()
+    page.locator('#bd-selbar [data-sb=trow]').click(); page.wait_for_timeout(200)
+    data = J("""import('./js/vault.js').then(async V => { await new Promise(r => setTimeout(r, 900)); const n = V.state.notes.get(location.hash.split('/')[2].split('?')[0]); V.forgetPageCache?.();
+      const d = await V.loadPage(n.pages[0].id); return { cells: d.objects.find(o => o.type === 'table').cells, body: V.state.notes.get(n.id).body, page: n.pages[0].id }; })""")
+    print('saved', data['cells'])
+    assert data['cells'][3] == ['', '', '', '=B-C'], 'a new row carries the same-row sum'
+    assert '| Pears | $9 | $4 | $5 |' in data['body'], data['body']
+    # Move Pears up from the table menu, then undo.
+    cell(2, 0).click(); page.wait_for_selector('.bo-table td[data-r="2"] .bt[contenteditable]'); page.keyboard.press('Escape'); page.wait_for_timeout(150)
+    page.locator('#bd-selbar [data-sb=tmenu]').click(); page.wait_for_timeout(250)
+    page.locator('.sheet button', has_text='Move row 3 up').click(); page.wait_for_timeout(250)
+    print('moved', cells())
+    assert [r[0] for r in cells()][:3] == ['Item', 'Pears', 'Apples'] and [r[3] for r in cells()][:3] == ['Left', '$5', '$2'], cells()
+    page.keyboard.press('Control+z'); page.wait_for_timeout(250)
+    assert [r[0] for r in cells()][:3] == ['Item', 'Apples', 'Pears'], cells()
+    # Wider by the corner handle; the picture of the board draws it.
+    w0 = page.locator('.bo-table').bounding_box()['width']
+    h = page.locator('.bh-se').bounding_box()
+    page.mouse.move(h['x'] + h['width'] / 2, h['y'] + h['height'] / 2); page.mouse.down(); page.mouse.move(h['x'] + 80, h['y'] + 40, steps=5); page.mouse.up(); page.wait_for_timeout(200)
+    page.screenshot(path='/tmp/claude-0/s/375804844791/scratchpad/bt.png'); print('handle', h, 'w', w0, page.locator('.bo-table').bounding_box()['width'])
+    assert page.locator('.bo-table').bounding_box()['width'] > w0 + 30
+    size = J("""import('./js/boarddraw.js').then(async B => { const V = await import('./js/vault.js'); const d = await V.loadPage(%r);
+      const c = await B.renderBoardCanvas(d, { widthPx: 800 }); const x = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let dark = 0; for (let i = 0; i < x.length; i += 4) if (x[i] < 90) dark++; return [c.width, c.height, dark]; })""" % data['page'])
+    print('picture', size)
+    assert size[1] > 100 and size[2] > 200, 'the table and its words are drawn'
+    print('whiteboard tables OK')
     print('OK')
 
 if __name__ == '__main__':

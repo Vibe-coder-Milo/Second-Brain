@@ -14,6 +14,7 @@ import { POSTIT_COLORS } from './stickers.js';
 import { state } from './vault.js';
 import { displayTitle, noteText, regionColors, typeName } from './model.js';
 import { fmtDate, snippet } from './util.js';
+import { evalGrid, isFormula } from './tablecalc.js';
 
 export const STICKY_COLORS = [...POSTIT_COLORS, { id: 'orange', bg: '#FFE0C2', fold: '#F2C9A0' }];
 export const stickyBg = (id) => (STICKY_COLORS.find((c) => c.id === id) || STICKY_COLORS[0]).bg;
@@ -28,6 +29,7 @@ export const DEFAULTS = {
   shape: { w: 180, h: 120 },
   frame: { w: 480, h: 360 },
   image: { w: 260, h: 200 },
+  table: { w: 420, h: 120 },
 };
 
 export const PAPER = { bg: '#F1F4F2', dot: '#C9D4D1', ink: '#1B2A38', muted: '#51606C', line: '#CDD9D6', card: '#FFFFFF', frame: 'rgba(255,255,255,0.55)' };
@@ -205,6 +207,35 @@ export function contentBounds(data, boxOf) {
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
+// ---- Tables -----------------------------------------------------------------------
+
+// A table's cells as shown: sums (a cell starting "=") give their answers,
+// worked out like a typed table's (tablecalc.js; the first row is a header
+// unless `header` is false). Errors show "?".
+export function tableShown(o) {
+  const cells = o.cells || [];
+  const res = cells.some((row) => row.some(isFormula)) ? evalGrid(cells, { body: o.header === false ? 0 : 1 }) : null;
+  return cells.map((row, r) => row.map((t, c) => {
+    const x = res?.[r]?.[c];
+    return x ? { text: x.text, calc: true, error: x.error || null } : { text: String(t || '') };
+  }));
+}
+
+const TB = { pad: 8, line: 20, minH: 38, font: 15 };
+function tableLayout(ctx, o) {
+  const shown = tableShown(o);
+  const cols = Math.max(1, ...shown.map((r) => r.length));
+  const cw = o.w / cols;
+  const rows = shown.map((row, r) => {
+    ctx.font = `${o.header !== false && !r ? 600 : 400} ${TB.font}px ${SANS}`;
+    const cells = row.map((x) => wrap(ctx, x.text, cw - TB.pad * 2));
+    const h = Math.max(TB.minH, Math.max(1, ...cells.map((l) => l.length)) * TB.line + TB.pad * 2 - 2);
+    return { cells, h, shown: row };
+  });
+  return { rows, cols, cw, h: rows.reduce((a, r) => a + r.h, 0) };
+}
+export function tableHeight(ctx, o) { return tableLayout(ctx, o).h; }
+
 // ---- Text summary ----------------------------------------------------------------
 
 // A plain outline of the board, kept as the note's body: frames become
@@ -218,6 +249,7 @@ export function boardSummary(data, boxOf = (id) => (data.objects || []).find((o)
     if (o.type === 'card') { const n = state.notes.get(o.note); return n ? displayTitle(n) : ''; }
     if (o.type === 'frame') return o.title || 'Frame';
     if (o.type === 'image') return o.caption || 'Image';
+    if (o.type === 'table') return 'Table';
     return String(o.text || '').split('\n')[0].trim();
   };
   const line = (o) => {
@@ -225,6 +257,11 @@ export function boardSummary(data, boxOf = (id) => (data.objects || []).find((o)
     if (o.type === 'sticky') return o.text?.trim() ? `> ${o.text.trim().split('\n').join(' ')}` : '';
     if (o.type === 'text' || o.type === 'shape') return o.text?.trim() || '';
     if (o.type === 'image') return o.caption ? `Image: ${o.caption}` : '';
+    if (o.type === 'table') {
+      const rows = tableShown(o).map((row) => row.map((x) => x.text.replace(/\s+/g, ' ').trim()));
+      if (!rows.some((row) => row.some(Boolean))) return '';
+      return rows.map((row) => `| ${row.join(' | ')} |`).join('\n');
+    }
     return '';
   };
   const order = (a, b) => (Math.abs(a.y - b.y) < 40 ? a.x - b.x : a.y - b.y);
@@ -378,6 +415,36 @@ function drawObject(ctx, o, imgs) {
       const lines = wrap(ctx, o.text, o.w * 0.8);
       lines.forEach((l, i) => ctx.fillText(l, o.x + o.w / 2, o.y + o.h / 2 + (i - (lines.length - 1) / 2) * 20));
     }
+  } else if (o.type === 'table') {
+    const L = tableLayout(ctx, o);
+    ctx.fillStyle = PAPER.card;
+    roundRect(ctx, o.x, o.y, o.w, L.h, 6);
+    ctx.fill();
+    let y = o.y;
+    L.rows.forEach((row, r) => {
+      const head = o.header !== false && !r;
+      if (head) { ctx.fillStyle = '#E6ECEA'; ctx.fillRect(o.x, y, o.w, row.h); }
+      ctx.font = `${head ? 600 : 400} ${TB.font}px ${SANS}`;
+      ctx.textBaseline = 'top';
+      row.cells.forEach((lines, c) => {
+        const x = o.x + c * L.cw;
+        const sh = row.shown[c];
+        ctx.fillStyle = sh?.error ? '#B0413E' : PAPER.ink;
+        ctx.textAlign = sh?.calc ? 'right' : 'left';
+        lines.forEach((l, i) => ctx.fillText(l, sh?.calc ? x + L.cw - TB.pad : x + TB.pad, y + TB.pad + 1 + i * TB.line));
+      });
+      y += row.h;
+    });
+    ctx.textAlign = 'left';
+    ctx.strokeStyle = '#B9C7C3';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    let yy = o.y;
+    for (const row of L.rows.slice(0, -1)) { yy += row.h; ctx.moveTo(o.x, yy); ctx.lineTo(o.x + o.w, yy); }
+    for (let c = 1; c < L.cols; c++) { ctx.moveTo(o.x + c * L.cw, o.y); ctx.lineTo(o.x + c * L.cw, o.y + L.h); }
+    ctx.stroke();
+    roundRect(ctx, o.x, o.y, o.w, L.h, 6);
+    ctx.stroke();
   } else if (o.type === 'image') {
     ctx.fillStyle = PAPER.card;
     roundRect(ctx, o.x, o.y, o.w, o.h, 10);
@@ -439,7 +506,7 @@ function drawArrow(ctx, a, boxOf) {
 export async function renderBoardCanvas(data, { widthPx = 1600, maxPx = 4096, area = null, grid = false } = {}) {
   await document.fonts?.ready;
   const measure = document.createElement('canvas').getContext('2d');
-  const objs = live(data).map((o) => (o.type === 'card' ? { ...o, h: cardHeight(measure, o) } : o));
+  const objs = live(data).map((o) => (o.type === 'card' ? { ...o, h: cardHeight(measure, o) } : o.type === 'table' ? { ...o, h: tableHeight(measure, o) } : o));
   const byId = new Map(objs.map((o) => [o.id, o]));
   const boxOf = (id) => byId.get(id) || null;
   const imgs = new Map();

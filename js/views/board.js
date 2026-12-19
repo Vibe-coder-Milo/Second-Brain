@@ -16,12 +16,14 @@ import { isDarkUI } from '../theme.js';
 import * as B from '../boarddraw.js';
 import { TEXT_SIZE } from '../fonts.js';
 import { writingIn } from '../sync.js';
+import { isFormula, sameRow, swapRowRefs, colLetter } from '../tablecalc.js';
 
 const TOOLS = [
   { id: 'select', icon: 'select', name: 'Select and move', key: 'v' },
   { id: 'card', icon: 'notes', name: 'Note card', key: 'n' },
   { id: 'sticky', icon: 'postit', name: 'Sticky note', key: 's' },
   { id: 'text', icon: 'type', name: 'Text', key: 't' },
+  { id: 'table', icon: 'table', name: 'Table', key: 'b' },
   { id: 'pen', icon: 'pen', name: 'Pen', key: 'p' },
   { id: 'shape', icon: 'shapes', name: 'Shapes', key: 'r' },
   { id: 'arrow', icon: 'arrow', name: 'Arrow', key: 'a' },
@@ -56,7 +58,8 @@ export function mount(el, params, ctx) {
   // the next item tapped. { from, type, color, size, bold, fill, dash, locked }
   let look = null;
   let lookTap = 0;
-  let editing = null; // { id, fresh }
+  let editing = null; // { id, fresh, cell? }
+  const lastCell = new Map(); // table id -> [row, column] last typed in, for the table menu
   const undo = [];
   const redo = [];
   let gesture = null;
@@ -253,6 +256,8 @@ export function mount(el, params, ctx) {
       inner = html`<div class="tg" role="group" aria-label="Sticky note colour">${B.STICKY_COLORS.map((c) => html`<button type="button" class="ink-swatch sq" data-sticky="${c.id}" style="--c:${c.bg}" aria-label="${c.id}" aria-pressed="${opts.sticky === c.id ? 'true' : 'false'}"></button>`)}</div><span class="hint">Tap the board to place one</span>`;
     } else if (tool === 'text') {
       inner = html`<div class="tg">${B.TEXT_SIZES.map((s) => html`<button type="button" class="chip sm" data-tsize="${s.id}" aria-pressed="${opts.text === s.id ? 'true' : 'false'}">${s.name}</button>`)}</div><span class="hint">Tap the board to type</span>`;
+    } else if (tool === 'table') {
+      inner = html`<span class="hint">Tap the board to place a table. Start a cell with = for a sum, like =B-C</span>`;
     } else if (tool === 'arrow') {
       inner = html`<span class="hint">Drag from one thing to another</span>`;
     } else if (tool === 'frame') {
@@ -384,6 +389,11 @@ export function mount(el, params, ctx) {
       const fill = o.fill ? `${c}1F` : 'none';
       const g = o.shape === 'ellipse' ? html`<ellipse cx="50" cy="50" rx="49" ry="49" />` : o.shape === 'diamond' ? html`<polygon points="50,1 99,50 50,99 1,50" />` : html`<rect x="1" y="1" width="98" height="98" rx="${Math.min(10, 1000 / Math.max(o.w, 1))}" />`;
       return html`<div class="bo bo-shape ${s}" data-id="${o.id}" tabindex="0" role="button" aria-label="${B.SHAPES.find((x) => x.id === o.shape)?.name || 'Shape'}${o.text ? `: ${o.text}` : ''}" style="${pos};height:${o.h}px"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" style="stroke:${c};fill:${fill}">${g}</svg><div class="bt">${o.text || ''}</div></div>`;
+    }
+    if (o.type === 'table') {
+      const shown = B.tableShown(o);
+      const head = o.header !== false;
+      return html`<div class="bo bo-table ${s}" data-id="${o.id}" tabindex="0" role="button" aria-label="Table, ${shown.length} rows" style="${pos}"><table><tbody>${shown.map((row, r) => html`<tr>${row.map((x, c) => html`<td class="${head && !r ? 'th' : ''} ${x.calc ? 'calc' : ''} ${x.error ? 'err' : ''}" data-r="${r}" data-c="${c}"><div class="bt">${x.text}</div></td>`)}</tr>`)}</tbody></table></div>`;
     }
     if (o.type === 'frame') {
       return html`<div class="bo bo-frame ${s}" data-id="${o.id}" style="${pos};height:${o.h}px"></div>`;
@@ -520,6 +530,7 @@ export function mount(el, params, ctx) {
     if (one?.type === 'shape') parts.push(T('shape', B.SHAPES.find((s) => s.id === one.shape)?.name || 'Shape'), T('fill', 'Filled', null, !!one.fill));
     if (one?.type === 'arrow') parts.push(T('dash', 'Dashed', null, !!one.dash), T('label', one.label ? 'Edit label' : 'Label'));
     if (one?.type === 'image') parts.push(T('caption', one.caption ? 'Edit caption' : 'Caption'));
+    if (one?.type === 'table') parts.push(T('trow', 'Add row'), T('tcol', 'Add column'), T('tmenu', 'Table options', 'more'));
     if (one && ['sticky', 'text', 'shape'].includes(one.type)) parts.push(T('edit', 'Edit text'));
     if (one?.type === 'frame') parts.push(T('edit', 'Rename'));
     if (items.length > 1 && !types.has('frame')) parts.push(T('wrap', 'Frame them'));
@@ -750,6 +761,22 @@ export function mount(el, params, ctx) {
     beginEdit(o.id, { fresh: true });
   }
 
+  // A table: 3 columns, a header row and two rows, the first cell ready to type in.
+  function addTable(wx, wy) {
+    checkpoint();
+    // As wide as fits on the screen (phones), placed fully in view.
+    const r = sRect();
+    const vx = -tx / z; const vw = r.width / z;
+    const w = Math.round(Math.min(B.DEFAULTS.table.w, Math.max(210, vw - 40)));
+    const x = Math.round(Math.min(Math.max(wx - w / 2, vx + 16), vx + vw - w - 16));
+    const o = add({ type: 'table', x, y: Math.round(wy - 40), w, h: B.DEFAULTS.table.h, header: true, cells: [['', '', ''], ['', '', ''], ['', '', '']] });
+    setTool('select');
+    render();
+    beginEdit(o.id, { fresh: true, cell: [0, 0] });
+  }
+  const cellOf = (t) => { const td = t?.closest?.('.bo-table td[data-r]'); return td ? [Number(td.dataset.r), Number(td.dataset.c)] : null; };
+  const cellEl = (oid, [r, c]) => elOf(oid)?.querySelector(`td[data-r="${r}"][data-c="${c}"]`);
+
   // ---------- Pointer input ----------
   function bindStage() {
     stage.addEventListener('pointerdown', onDown);
@@ -852,6 +879,7 @@ export function mount(el, params, ctx) {
         return;
       case 'sticky':
       case 'text':
+      case 'table':
         gesture = { ...base, type: 'place' };
         return;
       default: break;
@@ -875,7 +903,7 @@ export function mount(el, params, ctx) {
         if (was) sel.delete(hit); else sel.add(hit);
       } else if (!was) sel = new Set([hit]);
       renderSel();
-      gesture = { ...base, type: 'move', hit, was: was && sel.size === 1, onTitle: !!e.target.closest('.bf-title') };
+      gesture = { ...base, type: 'move', hit, was: was && sel.size === 1, onTitle: !!e.target.closest('.bf-title'), cell: cellOf(e.target) };
       return;
     }
     if (e.pointerType === 'mouse' && !(e.shiftKey && false)) {
@@ -942,7 +970,7 @@ export function mount(el, params, ctx) {
       case 'erase': if (g.erased) changed(); return;
       case 'arrow': finishArrow(g, wx, wy); return;
       case 'draw': finishBox(g, wx, wy); return;
-      case 'place': if (!g.moved) (tool === 'sticky' ? addSticky : addText)(wx, wy); return;
+      case 'place': if (!g.moved) ({ sticky: addSticky, table: addTable }[tool] || addText)(wx, wy); return;
       case 'marquee': finishMarquee(g, e); return;
       case 'move':
         if (g.moved) { commitMove(g); return; }
@@ -950,6 +978,7 @@ export function mount(el, params, ctx) {
         if (g.was && !g.hit.startsWith('s:')) {
           const o = obj(g.hit);
           if (o && ['sticky', 'text', 'shape'].includes(o.type)) beginEdit(o.id);
+          else if (o?.type === 'table') beginEdit(o.id, { cell: g.cell });
           else if (o?.type === 'frame' && g.onTitle) beginEdit(o.id);
         }
         drawSelbar();
@@ -1005,6 +1034,13 @@ export function mount(el, params, ctx) {
     const hit = hitAt(wx, wy, e.target);
     const o = hit && !hit.startsWith('s:') ? obj(hit) : null;
     if (o?.type === 'card') { openNote(o.note); return; }
+    if (o?.type === 'table') {
+      const cell = cellOf(document.elementFromPoint(e.clientX, e.clientY));
+      if (editing?.id === o.id && cell && editing.cell?.join() === cell.join()) return;
+      sel = new Set([o.id]);
+      beginEdit(o.id, { cell });
+      return;
+    }
     if (o && ['sticky', 'text', 'shape', 'frame'].includes(o.type)) { sel = new Set([o.id]); beginEdit(o.id); return; }
     if (o?.type === 'arrow') { arrowLabel(o); return; }
     if (!hit && tool === 'select') addSticky(wx, wy);
@@ -1233,7 +1269,7 @@ export function mount(el, params, ctx) {
     if (!g.started) { checkpoint(); g.started = true; selbar.hidden = true; }
     const o = obj(g.oid);
     if (!o) return;
-    const min = { card: [200, 0], sticky: [80, 80], text: [60, 0], shape: [24, 24], frame: [120, 80], image: [80, 60] }[o.type] || [40, 40];
+    const min = { card: [200, 0], sticky: [80, 80], text: [60, 0], shape: [24, 24], frame: [120, 80], image: [80, 60], table: [70 * Math.max(1, o.cells?.[0]?.length || 1), 0] }[o.type] || [40, 40];
     o.w = Math.round(Math.max(min[0], Math.min(o.type === 'card' ? 640 : 6000, g.w0 + dx)));
     if (o.type === 'image') o.h = Math.round(o.w * g.ratio);
     else if (['sticky', 'shape', 'frame'].includes(o.type)) o.h = Math.round(Math.max(min[1], g.h0 + dy));
@@ -1241,7 +1277,7 @@ export function mount(el, params, ctx) {
     const e = elOf(o.id);
     if (e) {
       e.style.width = `${o.w}px`;
-      if (!['card', 'text'].includes(o.type)) e.style.height = `${o.h}px`;
+      if (!['card', 'text', 'table'].includes(o.type)) e.style.height = `${o.h}px`;
       if (o.type === 'sticky') fitSticky(e);
     }
     boxes.set(o.id, { x: o.x, y: o.y, w: o.w, h: e && o.type !== 'frame' ? e.offsetHeight : o.h });
@@ -1267,8 +1303,9 @@ export function mount(el, params, ctx) {
   }
 
   // ---------- Editing words ----------
-  function beginEdit(oid, { fresh = false } = {}) {
+  function beginEdit(oid, { fresh = false, cell = null } = {}) {
     const o = obj(oid);
+    if (o?.type === 'table') { editCell(o, cell, fresh); return; }
     const e = o?.type === 'frame' ? titleOf(oid) : elOf(oid);
     const t = e?.querySelector('.bt');
     if (!o || !t) return;
@@ -1303,10 +1340,101 @@ export function mount(el, params, ctx) {
     t.onblur = () => { if (editing?.id === oid) endEdit(); };
   }
 
+  // A table cell: shows its sum (not the answer) while you type. Tab goes to
+  // the next cell (a new row after the last), Enter to the one below,
+  // Shift+Enter starts a new line, Escape stops.
+  function editCell(o, cell, fresh) {
+    const rows = o.cells.length;
+    const cols = o.cells[0]?.length || 1;
+    let [r, c] = cell || lastCell.get(o.id) || [0, 0];
+    r = Math.min(Math.max(0, r), rows - 1);
+    c = Math.min(Math.max(0, c), cols - 1);
+    const td = cellEl(o.id, [r, c]);
+    const t = td?.querySelector('.bt');
+    if (!t) return;
+    editing = { id: o.id, fresh, cell: [r, c] };
+    lastCell.set(o.id, [r, c]);
+    sel = new Set([o.id]);
+    elOf(o.id).classList.add('editing');
+    td.classList.add('editing');
+    td.classList.remove('calc', 'err');
+    t.textContent = o.cells[r][c] || '';
+    t.contentEditable = 'plaintext-only';
+    if (t.contentEditable !== 'plaintext-only') t.contentEditable = 'true';
+    t.spellcheck = false;
+    renderSel();
+    t.focus({ preventScroll: true });
+    const range = document.createRange();
+    range.selectNodeContents(t);
+    range.collapse(false);
+    const s = window.getSelection();
+    s.removeAllRanges();
+    s.addRange(range);
+    const box = elOf(o.id);
+    t.oninput = () => { boxes.set(o.id, { x: o.x, y: o.y, w: o.w, h: box.offsetHeight }); renderArrowsOnly(); };
+    t.onkeydown = (ev) => {
+      ev.stopPropagation();
+      if (ev.key === 'Escape') { ev.preventDefault(); endEdit(); stage.focus({ preventScroll: true }); return; }
+      let next = null;
+      if (ev.key === 'Tab') {
+        ev.preventDefault();
+        next = ev.shiftKey ? (c > 0 ? [r, c - 1] : r > 0 ? [r - 1, cols - 1] : null) : (c < cols - 1 ? [r, c + 1] : [r + 1, 0]);
+      } else if (ev.key === 'Enter' && !ev.shiftKey) {
+        ev.preventDefault();
+        next = r < rows - 1 ? [r + 1, c] : null;
+      } else return;
+      const id = o.id;
+      endEdit();
+      if (!next) { stage.focus({ preventScroll: true }); return; }
+      const cur = obj(id);
+      if (cur && next[0] >= cur.cells.length) { checkpoint(); addTableRow(cur); touch(cur); changed(); }
+      beginEdit(id, { cell: next });
+    };
+    t.onpaste = (ev) => {
+      if (t.contentEditable === 'plaintext-only') return;
+      ev.preventDefault();
+      document.execCommand('insertText', false, ev.clipboardData.getData('text/plain'));
+    };
+    t.onblur = () => { if (editing?.id === o.id && editing.cell?.join() === [r, c].join()) endEdit(); };
+  }
+
+  // Leaving a cell: keep what was typed; a new same-row sum (like =B-C) is
+  // copied into the empty cells below it, with Undo in the message.
+  function endCell(o, [r, c], text, fresh) {
+    const before = o.cells[r]?.[c] ?? '';
+    const v = text.trim() ? text.trim() : '';
+    if (v === before) { if (fresh) changed(); else render(); return; }
+    if (!fresh) checkpoint();
+    o.cells[r][c] = v;
+    touch(o);
+    const body = o.header === false ? 0 : 1;
+    if (isFormula(v) && sameRow(v) && r >= body && !isFormula(before)) {
+      const empty = [];
+      for (let k = r + 1; k < o.cells.length; k++) if (!String(o.cells[k][c] || '').trim()) empty.push(k);
+      if (empty.length) {
+        checkpoint();
+        for (const k of empty) o.cells[k][c] = v;
+        toast(`Copied the sum to ${empty.length === 1 ? 'the row' : `the ${empty.length} rows`} below.`, { action: { label: 'Undo', run: () => doUndo() } });
+      }
+    }
+    changed();
+  }
+
   function endEdit() {
     if (!editing) return;
-    const { id: oid, fresh } = editing;
+    const { id: oid, fresh, cell } = editing;
     editing = null;
+    if (cell) {
+      const o = obj(oid);
+      const td = o && cellEl(oid, cell);
+      const t = td?.querySelector('.bt');
+      if (t) { t.onblur = null; t.oninput = null; t.onkeydown = null; t.removeAttribute('contenteditable'); }
+      elOf(oid)?.classList.remove('editing');
+      window.getSelection()?.removeAllRanges();
+      if (!o || !o.cells[cell[0]]) { render(); return; }
+      endCell(o, cell, (t?.innerText || '').replace(/\u00a0/g, ' ').replace(/\n+$/, ''), fresh);
+      return;
+    }
     const o = obj(oid);
     const e = o?.type === 'frame' ? titleOf(oid) : elOf(oid);
     const t = e?.querySelector('.bt');
@@ -1356,6 +1484,16 @@ export function mount(el, params, ctx) {
       return;
     }
     if (act === 'edit' && one) { beginEdit(one.id); return; }
+    if (act === 'trow' && one) { checkpoint(); addTableRow(one); touch(one); changed(); announce('Row added'); return; }
+    if (act === 'tcol' && one) {
+      if (one.cells[0].length >= 12) { toast('A table can have up to 12 columns.'); return; }
+      checkpoint();
+      one.cells.forEach((row) => row.push(''));
+      one.w = Math.round(Math.max(one.w, 70 * one.cells[0].length));
+      touch(one); changed(); announce('Column added');
+      return;
+    }
+    if (act === 'tmenu' && one) { tableMenu(one); return; }
     if (act === 'tsize' && one) {
       const i = B.TEXT_SIZES.findIndex((s) => s.id === (one.size || 'm'));
       checkpoint(); one.size = B.TEXT_SIZES[(i + 1) % B.TEXT_SIZES.length].id; touch(one); changed();
@@ -1388,6 +1526,44 @@ export function mount(el, params, ctx) {
       return;
     }
     if (act === 'delete') removeSelection();
+  }
+
+  // A new last row: same-row sums (like =B-C) carry on from the row above.
+  function addTableRow(o) {
+    const above = o.cells[o.cells.length - 1] || [];
+    const body = o.header === false ? 0 : 1;
+    o.cells.push(above.map((t) => (o.cells.length > body && isFormula(t) && sameRow(t) ? t : '')));
+  }
+
+  // Header row, moving and removing the row and column last typed in.
+  async function tableMenu(o) {
+    const rows = o.cells.length;
+    const cols = o.cells[0].length;
+    const [r0, c0] = lastCell.get(o.id) || [rows - 1, cols - 1];
+    const r = Math.min(r0, rows - 1);
+    const c = Math.min(c0, cols - 1);
+    const head = o.header !== false;
+    const top = head ? 1 : 0;
+    const items = [{ value: 'header', label: head ? 'Turn off the header row' : 'Make the first row a header' }];
+    if (r > top) items.push({ value: 'up', label: `Move row ${r + 1} up` });
+    if (r >= top && r < rows - 1) items.push({ value: 'down', label: `Move row ${r + 1} down` });
+    if (rows > 1) items.push({ value: 'delrow', label: `Remove row ${r + 1}`, danger: true });
+    if (cols > 1) items.push({ value: 'delcol', label: `Remove column ${colLetter(c)}`, danger: true });
+    const v = await menuSheet('Table', items);
+    if (!v || !obj(o.id)) { stage.focus({ preventScroll: true }); return; }
+    checkpoint();
+    if (v === 'header') o.header = !head;
+    if (v === 'up' || v === 'down') {
+      const to = v === 'up' ? r - 1 : r + 1;
+      [o.cells[r], o.cells[to]] = [o.cells[to], o.cells[r]];
+      o.cells = o.cells.map((row) => row.map((t) => swapRowRefs(t, r + 1, to + 1)));
+      lastCell.set(o.id, [to, c]);
+    }
+    if (v === 'delrow') { o.cells.splice(r, 1); lastCell.set(o.id, [Math.min(r, o.cells.length - 1), c]); }
+    if (v === 'delcol') { o.cells.forEach((row) => row.splice(c, 1)); lastCell.set(o.id, [r, Math.min(c, o.cells[0].length - 1)]); }
+    touch(o);
+    changed();
+    stage.focus({ preventScroll: true });
   }
 
   function arrowLabel(a, anchor = null) {
@@ -1528,7 +1704,7 @@ export function mount(el, params, ctx) {
       const o = obj([...sel][0]);
       e.preventDefault();
       if (o?.type === 'card') openNote(o.note);
-      else if (o && ['sticky', 'text', 'shape', 'frame'].includes(o.type)) beginEdit(o.id);
+      else if (o && ['sticky', 'text', 'shape', 'frame', 'table'].includes(o.type)) beginEdit(o.id);
       else if (o?.type === 'arrow') arrowLabel(o);
       return;
     }
